@@ -197,7 +197,7 @@ $env:HEALTH_URL = "https://staging.example.com/health"
 dokstage init --yes
 ```
 
-If one application name exists in two Dokploy environments (for example `production` and `staging`), `init` stops and asks you to also set `DOKPLOY_ENVIRONMENT=staging`. It never guesses. For email reports also set `RESEND_API_KEY`, `RESEND_TO_EMAILS` and `RESEND_FROM_EMAIL`.
+If one application name exists in two Dokploy environments (for example `production` and `staging`), `init` stops and asks you to also set `DOKPLOY_ENVIRONMENT=staging`. It never guesses. For email reports also set `MAIL_PROVIDER` (`resend`, `gmail` or `smtp`) and that service's settings, listed in [Docs/EMAIL.md](Docs/EMAIL.md#without-answering-questions).
 </details>
 
 **You should see:** lines starting with `wrote`, then `set GitHub secrets and variables on <owner>/<repo>`.

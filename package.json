@@ -20,7 +20,11 @@
     "docker",
     "deploy",
     "devops",
-    "cli"
+    "cli",
+    "email-notifications",
+    "smtp",
+    "gmail",
+    "resend"
   ],
   "license": "MIT",
   "author": "NetPy Technologies (https://netpy.in)",
