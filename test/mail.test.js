@@ -407,7 +407,7 @@ test('real TLS (port-465 style) and real STARTTLS both deliver a message and sen
   });
   for (const s of [implicit, starttls]) { s.listen(0, '127.0.0.1'); await once(s, 'listening'); }
   const transport = createTransport({ ca: cert });
-  const base = { host: 'localhost', user: 'u', password: 'pw', from: 'ci@x.test', to: ['a@x.test'], subject: 's', html: '<b>x</b>', transport, timeoutMs: 8000 };
+  const base = { host: '127.0.0.1', user: 'u', password: 'pw', from: 'ci@x.test', to: ['a@x.test'], subject: 's', html: '<b>x</b>', transport, timeoutMs: 8000 };
   try {
     await sendSmtp({ ...base, port: implicit.address().port, secure: true });
     await sendSmtp({ ...base, port: starttls.address().port });
