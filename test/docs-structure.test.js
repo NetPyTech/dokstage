@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const RAW = 'https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/';
 const read = (f) => readFileSync(join(root, f), 'utf8');
 const h2 = (text) => [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
 const idx = (text, needle) => {
@@ -147,8 +148,10 @@ test('the README shows the Dokstage logo (light and dark), and the logo files ar
     assert.ok(svg.startsWith('<svg') && svg.includes('<title id="t">Dokstage</title>'), `${f}: must be a titled Dokstage SVG`);
     assert.equal(/<script|<foreignObject|<image|href=["']https?:|on\w+=/i.test(svg), false, `${f}: no scripts or external references`);
   }
-  assert.match(readme, /<source media="\(prefers-color-scheme: dark\)" srcset="assets\/logo-dark\.svg">/);
-  assert.match(readme, /<img src="assets\/logo\.svg" alt="Dokstage"/);
+  // absolute, so the logo also shows on npmjs.com; never a signed private-user-images link (it expires in 5 minutes) or a user-attachments one (private until proven public)
+  assert.ok(readme.includes('<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/logo-dark.svg">'));
+  assert.ok(readme.includes('<img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/logo.svg" alt="Dokstage"'));
+  assert.equal(/private-user-images|jwt=|user-attachments/.test(readme), false, 'a signed, expiring image link is in the README');
   assert.ok(existsSync(join(root, 'assets/social-preview.png')), 'GitHub social preview must be a PNG');
 });
 
@@ -162,7 +165,7 @@ test('search basics: a real text H1 with the product and what it does, a plain d
   for (const k of ['dokploy', 'staging', 'ci-cd', 'github-actions']) assert.ok(pkg.keywords.includes(k), `keyword ${k}`);
   assert.equal(new Set(pkg.keywords).size, pkg.keywords.length, 'duplicate keyword');
   const titles = [];
-  for (const f of ['README.md', 'RUNNER.md', 'SETUP.md', 'PIPELINE.md', 'STEPS.md', 'ARCHITECTURE.md', 'CODEBASE.md', 'DEVELOPMENT.md'].map((x) => (x === 'README.md' ? 'Docs/README.md' : `Docs/${x}`))) {
+  for (const f of ['README.md', 'RUNNER.md', 'SETUP.md', 'PIPELINE.md', 'STEPS.md', 'EMAIL.md', 'ARCHITECTURE.md', 'CODEBASE.md', 'DEVELOPMENT.md'].map((x) => (x === 'README.md' ? 'Docs/README.md' : `Docs/${x}`))) {
     const h1 = read(f).match(/^# (.+)$/m)?.[1];
     assert.ok(h1 && h1.length >= 25 && h1.length <= 90, `${f}: title "${h1}" should be descriptive (25-90 characters)`);
     titles.push(h1);
@@ -184,8 +187,8 @@ test('README says how to uninstall: the command, and the pipeline with its secre
 test('"How it works" shows the pipeline diagram (light and dark, safe SVGs) and keeps the text version for screen readers', () => {
   const readme = read('README.md');
   const how = readme.slice(idx(readme, '## How it works'), idx(readme, '## Security'));
-  assert.match(how, /<source media="\(prefers-color-scheme: dark\)" srcset="assets\/pipeline-flow-dark\.svg">/);
-  assert.match(how, /<img src="assets\/pipeline-flow\.svg" alt="Dokstage pipeline: [^"]{80,}"/, 'the image needs real alt text');
+  assert.match(how, /<source media="\(prefers-color-scheme: dark\)" srcset="https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/assets\/pipeline-flow-dark\.svg">/);
+  assert.match(how, /<img src="https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/assets\/pipeline-flow\.svg" alt="Dokstage pipeline: [^"]{80,}"/, 'the image needs real alt text');
   assert.ok(how.includes('<summary><strong>Same flow as text</strong></summary>') && how.includes('gate -> config check'), 'text version kept');
   for (const f of ['assets/pipeline-flow.svg', 'assets/pipeline-flow-dark.svg']) {
     const svg = read(f);
@@ -208,14 +211,14 @@ test('every FAQ entry is a dropdown with the question as its title', () => {
 test('the setup and runner-layout boards are used in the README (and RUNNER.md), as safe light and dark SVGs', () => {
   const readme = read('README.md');
   const quick = readme.slice(idx(readme, '## Quick start'), idx(readme, '## Contents'));
-  assert.match(quick, /<source media="\(prefers-color-scheme: dark\)" srcset="assets\/setup-flow-dark\.svg">/);
-  assert.match(quick, /<img src="assets\/setup-flow\.svg" alt="Dokstage setup flow: [^"]{100,}"/);
+  assert.match(quick, /<source media="\(prefers-color-scheme: dark\)" srcset="https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/assets\/setup-flow-dark\.svg">/);
+  assert.match(quick, /<img src="https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/assets\/setup-flow\.svg" alt="Dokstage setup flow: [^"]{100,}"/);
   const multi = readme.slice(idx(readme, '### 4b.'), idx(readme, '## Step 5'));
-  assert.match(multi, /srcset="assets\/runner-flow-dark\.svg"/);
-  assert.match(multi, /<img src="assets\/runner-flow\.svg" alt="Several repositories on one Linux VM: [^"]{100,}"/);
+  assert.match(multi, /srcset="https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/assets\/runner-flow-dark\.svg"/);
+  assert.match(multi, /<img src="https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/assets\/runner-flow\.svg" alt="Several repositories on one Linux VM: [^"]{100,}"/);
   assert.ok(multi.includes('/opt/runners/') && multi.includes('Same layout as text'), 'text version kept');
   const runner = read('Docs/RUNNER.md');
-  assert.ok(runner.includes('srcset="../assets/runner-flow-dark.svg"') && runner.includes('src="../assets/runner-flow.svg"'), 'RUNNER.md uses the diagram (path is relative to Docs/)');
+  assert.ok(runner.includes(`srcset="${RAW}runner-flow-dark.svg"`) && runner.includes(`src="${RAW}runner-flow.svg"`), 'RUNNER.md uses the diagram (path is relative to Docs/)');
   for (const [f, title, words] of [
     ['setup-flow', 'Dokstage setup flow', ['npm install -g dokstage', 'gh auth login', 'dokstage init', 'dokstage doctor', 'git push origin staging', 'dokstage add test']],
     ['runner-flow', 'Dokstage runner layout', ['/opt/runners/api', '/opt/runners/web', '/opt/runners/worker', 'trust boundary', 'one job at a time'.replace('one', 'One')]],
@@ -246,5 +249,14 @@ test('CODEBASE.md mentions every source, template, script and test file, and the
   for (const c of ['init', 'add', 'steps', 'doctor', 'upgrade', 'dokploy']) {
     assert.ok(registry.includes(c), `command ${c} is gone from the registry`);
     assert.ok(read('README.md').includes(`dokstage ${c}`), `README does not mention dokstage ${c}`);
+  }
+});
+
+test('every image in the README and docs is an absolute raw.githubusercontent.com link to a file that exists (relative paths do not render on npmjs.com)', () => {
+  for (const f of ['README.md', ...readdirSync(join(root, 'Docs')).filter((x) => x.endsWith('.md')).map((x) => `Docs/${x}`)]) {
+    const t = read(f);
+    assert.equal(/(?:src|srcset)="(?!https:)[^"]*\.(svg|png)"/.test(t), false, `${f} has a relative image path`);
+    assert.equal(/!\[[^\]]*\]\((?!https:)[^)]*\.(svg|png)\)/.test(t), false, `${f} has a relative markdown image`);
+    for (const m of t.matchAll(/https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/(assets\/[\w.-]+\.(?:svg|png))/g)) assert.ok(existsSync(join(root, m[1])), `${f}: ${m[1]} is missing from assets/`);
   }
 });

@@ -129,8 +129,8 @@ Example layout on a VM that serves three repositories (all under `/opt/runners/`
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../assets/runner-flow-dark.svg">
-    <img src="../assets/runner-flow.svg" alt="Several repositories on one Linux VM: each repository (for example acme/api, acme/web, acme/worker) has its own runner in its own folder under /opt/runners and its own service. The runners share the VM's CPU, memory, disk and Docker, and share one trust boundary because they run as the same Unix user. Each runner runs one job at a time." width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/runner-flow-dark.svg">
+    <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/runner-flow.svg" alt="Several repositories on one Linux VM: each repository (for example acme/api, acme/web, acme/worker) has its own runner in its own folder under /opt/runners and its own service. The runners share the VM's CPU, memory, disk and Docker, and share one trust boundary because they run as the same Unix user. Each runner runs one job at a time." width="100%">
   </picture>
 </p>
 

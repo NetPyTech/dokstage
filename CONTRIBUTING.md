@@ -1,6 +1,6 @@
 # Contributing to Dokstage
 
-Thanks for helping. Dokstage is an open-source project by [NetPy](https://netpy.in), released under the [MIT licence](LICENSE).
+Thanks for helping. Dokstage is an open-source project by [NetPy Technologies](https://netpy.in), released under the [MIT licence](LICENSE).
 
 ## Getting set up
 

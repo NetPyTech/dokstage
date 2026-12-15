@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-  <img src="assets/logo.svg" alt="Dokstage" width="380">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/logo.svg" alt="Dokstage" width="380">
 </picture>
 
 <h1 align="center">Dokstage: staging CI/CD for Dokploy with GitHub Actions</h1>
@@ -36,8 +36,8 @@ The whole setup at a glance:
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/setup-flow-dark.svg">
-    <img src="assets/setup-flow.svg" alt="Dokstage setup flow: before you start (a Dokploy app with Auto Deploy off, Node.js 18 or newer, a GitHub repo you administer), then 1 install Dokstage, 2 log in to GitHub, 3 connect your repo with dokstage init, 4 choose where it runs (GitHub-hosted needs nothing, or set up a runner on your own VM), 5 check with dokstage doctor, 6 push or merge to staging, then 7 optionally add tests and migrations. A red run means open the failed stage." width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/setup-flow-dark.svg">
+    <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/setup-flow.svg" alt="Dokstage setup flow: before you start (a Dokploy app with Auto Deploy off, Node.js 18 or newer, a GitHub repo you administer), then 1 install Dokstage, 2 log in to GitHub, 3 connect your repo with dokstage init, 4 choose where it runs (GitHub-hosted needs nothing, or set up a runner on your own VM), 5 check with dokstage doctor, 6 push or merge to staging, then 7 optionally add tests and migrations. A red run means open the failed stage." width="100%">
   </picture>
 </p>
 
@@ -54,7 +54,7 @@ The whole setup at a glance:
 - [Step 6: Push or merge](#step-6-push-or-merge)
 - [Step 7: Add tests and migrations](#step-7-add-tests-and-migrations-optional)
 - [What next](#what-next)
-- [Commands](#commands) · [Settings](#settings) · [How it works](#how-it-works) · [Security](#security) · [FAQ](#faq) · [Uninstall](#uninstall)
+- [Commands](#commands) · [Email reports](#email-reports) · [Settings](#settings) · [How it works](#how-it-works) · [Security](#security) · [FAQ](#faq) · [Uninstall](#uninstall)
 
 ## Why Dokstage
 
@@ -70,7 +70,7 @@ What you get:
 
 - **Six scanners**, pinned and run for you: Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy and zizmor.
 - **A verified deploy:** it triggers Dokploy through its API and waits until the deployment is `done` or `error`.
-- **A health check** of your staging URL, and an **email report** (through Resend) with the failed stage and the log.
+- **A health check** of your staging URL, and an **email report** (through Resend, Gmail or any SMTP server) with the failed stage and the log.
 - **Optional steps** for tests, database migrations and seeding, added with `dokstage add`.
 - **GitHub-hosted or your own runner**, including several repositories on one VM.
 - **No secrets in files:** keys are saved as GitHub secrets. No runtime dependencies, MIT licence.
@@ -166,7 +166,7 @@ dokstage init
 | Staging branch | The branch that deploys (default `staging`) |
 | Runner label | Press Enter: `ubuntu-latest` = GitHub-hosted. See Step 4 for your own VM |
 | Scan mode | Press Enter: `warn` (scanners report but do not block) |
-| Resend key, recipients, from address | For email reports. Leave blank to skip |
+| Email service | `resend`, `gmail`, `smtp` or `none`. Leave blank to skip email (or to keep what you set before). Dokstage then asks only what that service needs: see [Email reports](#email-reports) |
 
 Want to look first without changing anything? Run `dokstage init --dry-run`.
 
@@ -278,8 +278,8 @@ So for three repositories you repeat 4a three times, each time in its own folder
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/runner-flow-dark.svg">
-    <img src="assets/runner-flow.svg" alt="Several repositories on one Linux VM: each repository (for example acme/api, acme/web, acme/worker) has its own runner in its own folder under /opt/runners and its own service. The runners share the VM's CPU, memory, disk and Docker, and share one trust boundary because they run as the same Unix user. Each runner runs one job at a time." width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/runner-flow-dark.svg">
+    <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/runner-flow.svg" alt="Several repositories on one Linux VM: each repository (for example acme/api, acme/web, acme/worker) has its own runner in its own folder under /opt/runners and its own service. The runners share the VM's CPU, memory, disk and Docker, and share one trust boundary because they run as the same Unix user. Each runner runs one job at a time." width="100%">
   </picture>
 </p>
 
@@ -385,6 +385,7 @@ git push origin staging
 | [Docs/SETUP.md](Docs/SETUP.md) | Reference: every secret and variable, scanners, troubleshooting |
 | [Docs/PIPELINE.md](Docs/PIPELINE.md) | What each stage does, and how the deploy wait works |
 | [Docs/STEPS.md](Docs/STEPS.md) | Tests, migrations and custom steps |
+| [Docs/EMAIL.md](Docs/EMAIL.md) | Email reports: Resend, Gmail or any SMTP server |
 | [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md) | How it is built, and why; the security model |
 | [Docs/CODEBASE.md](Docs/CODEBASE.md) | A map of this repository's source |
 | [Docs/DEVELOPMENT.md](Docs/DEVELOPMENT.md) | Working on dokstage: tests, local install, releasing |
@@ -404,6 +405,10 @@ git push origin staging
 
 `dokstage --help` lists the commands. Unknown flags are rejected, so a typo never runs a real `init`.
 
+## Email reports
+
+Every run can end with an HTML email. When `dokstage init` asks, choose **Resend**, **Gmail** (with a Google app password) or **any SMTP server**, or skip it. Nothing extra is installed, and a failed send never fails a deploy. Step by step for each service: [Docs/EMAIL.md](Docs/EMAIL.md).
+
 ## Settings
 
 Saved by `init`. You can also edit them under **Settings → Secrets and variables → Actions**.
@@ -411,7 +416,7 @@ Saved by `init`. You can also edit them under **Settings → Secrets and variabl
 | Name | Kind | Meaning |
 |---|---|---|
 | `DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APPLICATION_ID` | secrets | Dokploy access and the application to deploy |
-| `RESEND_API_KEY`, `RESEND_TO_EMAILS`, `RESEND_FROM_EMAIL` | secrets | optional email reports |
+| `MAIL_FROM`, `MAIL_TO`, `RESEND_API_KEY`, `SMTP_USER`, `SMTP_PASSWORD` (secrets); `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT` (variables) | secrets and variables | optional email reports: only the ones your email service needs are set (see [Email reports](#email-reports)) |
 | `STAGING_BRANCH` | variable | the branch that deploys (default `staging`) |
 | `STAGING_RUNNER` | variable | runner **label**; if unset: `ubuntu-latest` |
 | `HEALTH_URL` | variable | URL checked after the deploy |
@@ -424,8 +429,8 @@ Saved by `init`. You can also edit them under **Settings → Secrets and variabl
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/pipeline-flow-dark.svg">
-    <img src="assets/pipeline-flow.svg" alt="Dokstage pipeline: a push or merge to the staging branch passes a gate (any other branch stops there: no scan, no deploy) and a config check, then six scanners in order (Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor), then lint and build with your optional tests and migrations, then deploy to Dokploy, wait until done, health check, your optional post-deploy steps and an email report. A failed stage stops the run." width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/pipeline-flow-dark.svg">
+    <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/pipeline-flow.svg" alt="Dokstage pipeline: a push or merge to the staging branch passes a gate (any other branch stops there: no scan, no deploy) and a config check, then six scanners in order (Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor), then lint and build with your optional tests and migrations, then deploy to Dokploy, wait until done, health check, your optional post-deploy steps and an email report. A failed stage stops the run." width="100%">
   </picture>
 </p>
 
@@ -503,7 +508,7 @@ Use any URL of your staging app that answers with a 2xx status, such as the home
 <details>
 <summary><strong>Can I skip email?</strong></summary>
 
-Yes. Leave the three email questions blank. To turn it off later, delete the secrets: `gh secret delete RESEND_API_KEY` (and `RESEND_TO_EMAILS`, `RESEND_FROM_EMAIL`). Running `init` again with blank answers does not remove them.
+Yes. Leave the email question blank. To turn it off later, run `dokstage init` again and answer `none`, or set `MAIL_PROVIDER` to `none` yourself (`gh variable set MAIL_PROVIDER --body none`). You can also delete the secrets: `gh secret delete RESEND_API_KEY` (and the other email secrets listed under Uninstall). Running `init` again with a blank answer does not remove them.
 
 </details>
 
@@ -550,6 +555,10 @@ git push
 gh secret delete DOKPLOY_URL
 gh secret delete DOKPLOY_API_KEY
 gh secret delete DOKPLOY_APPLICATION_ID
+gh secret delete MAIL_FROM
+gh secret delete MAIL_TO
+gh secret delete SMTP_USER
+gh secret delete SMTP_PASSWORD
 gh secret delete RESEND_API_KEY
 gh secret delete RESEND_TO_EMAILS
 gh secret delete RESEND_FROM_EMAIL
@@ -558,6 +567,9 @@ gh variable delete STAGING_BRANCH
 gh variable delete STAGING_RUNNER
 gh variable delete HEALTH_URL
 gh variable delete SCAN_MODE
+gh variable delete MAIL_PROVIDER
+gh variable delete SMTP_HOST
+gh variable delete SMTP_PORT
 gh variable delete DEPLOY_TIMEOUT_MINUTES
 ```
 

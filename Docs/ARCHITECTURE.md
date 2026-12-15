@@ -33,7 +33,7 @@ flowchart LR
   WF -- runs --> RT
   RT -- reads --> ST
   RT -- API --> DOK[Dokploy]
-  RT -- email --> RES[Resend]
+  RT -- email --> RES[Resend or SMTP server]
 ```
 
 ### One shared Dokploy client

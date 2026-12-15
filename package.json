@@ -23,7 +23,7 @@
     "cli"
   ],
   "license": "MIT",
-  "author": "NetPy (https://netpy.in)",
+  "author": "NetPy Technologies (https://netpy.in)",
   "type": "module",
   "bin": {
     "dokstage": "bin/dokstage.js"

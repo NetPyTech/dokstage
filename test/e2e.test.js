@@ -30,7 +30,7 @@ test('init > add > steps > upgrade works end to end and hardcodes nothing', asyn
   const o = { out: '', err: '' };
   const io = { out: (s) => (o.out += s), err: (s) => (o.err += s) };
   const deps = {
-    gh: { assertReady: () => ({ repo: 'acme/web' }), setSecret() {}, setVariable() {} },
+    gh: { assertReady: () => ({ repo: 'acme/web' }), setSecret() {}, deleteSecret() {}, setVariable() {} },
     createClient: () => ({ getApplicationId: async () => 'APP-1' }),
   };
 
@@ -61,7 +61,7 @@ test('init > add > steps > upgrade works end to end and hardcodes nothing', asyn
 
 test('SETUP.md documents every secret and variable (runner install steps live in RUNNER.md)', () => {
   const doc = readFileSync(new URL('../Docs/SETUP.md', import.meta.url), 'utf8');
-  for (const n of ['DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'RESEND_API_KEY', 'RESEND_TO_EMAILS', 'RESEND_FROM_EMAIL',
+  for (const n of ['DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'MAIL_PROVIDER', 'MAIL_FROM', 'MAIL_TO', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_API_KEY', 'RESEND_TO_EMAILS', 'RESEND_FROM_EMAIL',
     'STAGING_BRANCH', 'STAGING_RUNNER', 'HEALTH_URL', 'SCAN_MODE', 'DEPLOY_TIMEOUT_MINUTES', 'dokstage add']) {
     assert.ok(doc.includes(n), n);
   }

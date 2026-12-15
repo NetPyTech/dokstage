@@ -46,6 +46,11 @@ export function createGh({ exec = defaultExec } = {}) {
     setSecret(repo, name, value) {
       must(exec('gh', ['secret', 'set', name, '--repo', repo], { input: value }), `setting secret ${name}`);
     },
+    // A secret that is already gone is fine.
+    deleteSecret(repo, name) {
+      const r = exec('gh', ['secret', 'delete', name, '--repo', repo]);
+      if (r.status !== 0 && !/404|not found/i.test(r.stderr ?? '')) must(r, `deleting secret ${name}`);
+    },
     setVariable(repo, name, value) {
       must(exec('gh', ['variable', 'set', name, '--repo', repo], { input: value }), `setting variable ${name}`);
     },

@@ -76,6 +76,7 @@ function setup({ flags = { yes: true }, env = ENV, ready = true, appId = 'APP-1'
     assertReady() { if (!ready) throw new Error('gh is not logged in. Run: gh auth login'); return { repo: 'acme/web' }; },
     setSecret(repo, n, v) { this.calls.push(['secret', n, v]); },
     setVariable(repo, n, v) { this.calls.push(['var', n, v]); },
+    deleteSecret(repo, n) { this.calls.push(['delete', n]); },
   };
   const o = { out: '', err: '' };
   const ctx = {
@@ -435,4 +436,162 @@ test('only real GitHub-hosted labels skip the runner check; ubuntu-staging is a 
   const { isGithubHostedLabel } = await import('../src/lib/github.js');
   for (const l of ['ubuntu-latest', 'ubuntu-24.04', 'ubuntu-22.04-arm', 'windows-latest', 'windows-2022', 'windows-11-arm', 'macos-latest', 'macos-14', 'macos-15-intel', 'macos-14-xlarge']) assert.equal(isGithubHostedLabel(l), true, l);
   for (const l of ['ubuntu-staging', 'macos-ci', 'windows-build', 'self-hosted', 'staging', 'ubuntu']) assert.equal(isGithubHostedLabel(l), false, l);
+});
+
+// --- email provider ---------------------------------------------------------
+const varsOf = (s) => Object.fromEntries(s.gh.calls.filter((c) => c[0] === 'var').map((c) => [c[1], c[2]]));
+const secretsOf = (s) => Object.fromEntries(s.gh.calls.filter((c) => c[0] === 'secret').map((c) => [c[1], c[2]]));
+
+test('init --yes with MAIL_PROVIDER=gmail sets the Gmail secrets and none for Resend', async () => {
+  const s = setup({ env: { ...ENV, MAIL_PROVIDER: 'gmail', SMTP_USER: 'me@gmail.com', SMTP_PASSWORD: 'abcd efgh ijkl mnop', MAIL_TO: 'a@x.test' } });
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  const sec = secretsOf(s);
+  assert.deepEqual([sec.SMTP_USER, sec.SMTP_PASSWORD, sec.MAIL_FROM, sec.MAIL_TO], ['me@gmail.com', 'abcd efgh ijkl mnop', 'me@gmail.com', 'a@x.test']);
+  assert.equal(varsOf(s).MAIL_PROVIDER, 'gmail', 'the provider name is not a secret: GitHub would hide it everywhere in the log');
+  assert.equal(Object.keys(sec).some((k) => k.startsWith('RESEND_') || ['MAIL_PROVIDER', 'SMTP_HOST', 'SMTP_PORT'].includes(k)), false);
+});
+
+test('init --yes with an old RESEND_* environment still sets up Resend, under the new names', async () => {
+  const s = setup({ env: { ...ENV, RESEND_API_KEY: 'rk', RESEND_FROM_EMAIL: 'f@x.test', RESEND_TO_EMAILS: 'a@x.test' } });
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  const sec = secretsOf(s);
+  assert.deepEqual([varsOf(s).MAIL_PROVIDER, sec.RESEND_API_KEY, sec.MAIL_FROM, sec.MAIL_TO], ['resend', 'rk', 'f@x.test', 'a@x.test']);
+});
+
+test('init --yes with generic SMTP sets host, port, login and addresses', async () => {
+  const s = setup({ env: { ...ENV, MAIL_PROVIDER: 'smtp', SMTP_HOST: 'mail.x.test', SMTP_PORT: '2525', SMTP_USER: 'u', SMTP_PASSWORD: 'pw', MAIL_FROM: 'ci@x.test', MAIL_TO: 'a@x.test' } });
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  const sec = secretsOf(s);
+  const v = varsOf(s);
+  assert.deepEqual([v.MAIL_PROVIDER, v.SMTP_HOST, v.SMTP_PORT], ['smtp', 'mail.x.test', '2525']);
+  assert.deepEqual([sec.SMTP_USER, sec.SMTP_PASSWORD, sec.MAIL_FROM, sec.MAIL_TO], ['u', 'pw', 'ci@x.test', 'a@x.test']);
+});
+
+test('init with no email settings leaves existing email secrets alone, and "none" switches email off explicitly', async () => {
+  const quiet = setup();
+  assert.equal(await init(quiet.ctx), 0);
+  assert.equal([...Object.keys(secretsOf(quiet)), ...Object.keys(varsOf(quiet))].some((k) => k.startsWith('MAIL_') || k.startsWith('SMTP_') || k.startsWith('RESEND_')), false);
+  const off = setup({ env: { ...ENV, MAIL_PROVIDER: 'none' } });
+  assert.equal(await init(off.ctx), 0);
+  assert.equal(varsOf(off).MAIL_PROVIDER, 'none');
+});
+
+test('init refuses a wrong email setup before writing anything, and names the missing value', async () => {
+  const cases = [
+    [{ MAIL_PROVIDER: 'sendgrid' }, /MAIL_PROVIDER/],
+    [{ MAIL_PROVIDER: 'gmail', SMTP_USER: 'me@gmail.com', MAIL_TO: 'a@x.test' }, /SMTP_PASSWORD/],
+    [{ MAIL_PROVIDER: 'gmail', SMTP_USER: 'me@gmail.com', SMTP_PASSWORD: 'x' }, /MAIL_TO/],
+    [{ MAIL_PROVIDER: 'smtp', MAIL_FROM: 'f@x.test', MAIL_TO: 'a@x.test' }, /SMTP_HOST/],
+    [{ MAIL_PROVIDER: 'smtp', SMTP_HOST: 'h', SMTP_PORT: 'abc', MAIL_FROM: 'f@x.test', MAIL_TO: 'a@x.test' }, /SMTP_PORT/],
+    [{ MAIL_PROVIDER: 'smtp', SMTP_HOST: 'h', SMTP_USER: 'u', MAIL_FROM: 'f@x.test', MAIL_TO: 'a@x.test' }, /SMTP_PASSWORD/],
+    [{ MAIL_PROVIDER: 'resend', RESEND_API_KEY: 'k', MAIL_FROM: 'not-an-address', MAIL_TO: 'a@x.test' }, /MAIL_FROM/],
+  ];
+  for (const [extra, re] of cases) {
+    const s = setup({ env: { ...ENV, ...extra } });
+    assert.equal(await init(s.ctx), 1, JSON.stringify(extra));
+    assert.match(s.o.err, re);
+    assert.equal(existsSync(join(s.cwd, '.github')), false);
+    assert.deepEqual(s.gh.calls, []);
+  }
+});
+
+test('interactive init asks which email service, then only that service\'s questions', async () => {
+  const ask = async (provider, extra = {}) => {
+    const asked = [];
+    const s = setup({ flags: {}, env: {} });
+    const answers = { 'Dokploy URL': 'https://d.example', 'Dokploy API key': 'KEY-123', 'project name': 'testing', 'application name': 'my-web', 'health URL': 'https://s.example/h', 'Email': provider, ...extra };
+    s.ctx.io.prompt = async (q, o) => { asked.push(q); const hit = Object.entries(answers).find(([k]) => q.includes(k)); return hit ? hit[1] : (o.default ?? ''); };
+    const code = await init(s.ctx);
+    return { asked, s, code };
+  };
+  const gmail = await ask('gmail', { 'Gmail address': 'me@gmail.com', 'app password': 'abcd efgh', 'Send reports to': 'a@x.test' });
+  assert.equal(gmail.code, 0, gmail.s.o.err);
+  assert.ok(gmail.asked.some((q) => /Email/.test(q) && /resend/.test(q) && /gmail/.test(q) && /smtp/.test(q) && /none/.test(q)));
+  assert.equal(gmail.asked.some((q) => /Resend API key|SMTP host/i.test(q)), false);
+  assert.equal(secretsOf(gmail.s).SMTP_USER, 'me@gmail.com');
+  const skipped = await ask('');
+  assert.equal(skipped.code, 0, skipped.s.o.err);
+  assert.equal(skipped.asked.filter((q) => !/^Email/.test(q) && /Gmail|SMTP|Resend|Send reports/i.test(q)).length, 0);
+  assert.equal([...Object.keys(secretsOf(skipped.s)), ...Object.keys(varsOf(skipped.s))].some((k) => k.startsWith('MAIL_')), false);
+  const smtp = await ask('smtp', { 'SMTP host': 'mail.x.test', 'Send reports from': 'ci@x.test', 'Send reports to': 'a@x.test' });
+  assert.equal(smtp.code, 0, smtp.s.o.err);
+  assert.equal(varsOf(smtp.s).SMTP_PORT, '587');
+});
+
+test('the workflow Notify step passes every email setting', () => {
+  const wf = buildBundle().find((f) => f.dest === '.github/workflows/dokstage-staging.yml').content;
+  const notify = wf.slice(wf.indexOf('- name: Notify'));
+  for (const n of ['MAIL_FROM', 'MAIL_TO', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_API_KEY', 'RESEND_TO_EMAILS', 'RESEND_FROM_EMAIL']) {
+    assert.match(notify, new RegExp(`${n}: \\$\\{\\{ secrets\\.${n} \\}\\}`), n);
+  }
+  for (const n of ['MAIL_PROVIDER', 'SMTP_HOST', 'SMTP_PORT']) assert.match(notify, new RegExp(`${n}: \\$\\{\\{ vars\\.${n} \\}\\}`), `${n} is a variable`);
+});
+
+test('choosing an email service removes the secrets of the others and any optional value left blank (a stale Gmail login must not reach a relay)', async () => {
+  const deleted = [];
+  const s = setup({ env: { ...ENV, MAIL_PROVIDER: 'smtp', SMTP_HOST: 'relay.x.test', MAIL_FROM: 'ci@x.test', MAIL_TO: 'a@x.test' } });
+  s.gh.deleteSecret = (repo, n) => deleted.push(n);
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  assert.deepEqual(deleted.sort(), ['RESEND_API_KEY', 'SMTP_PASSWORD', 'SMTP_USER']);
+  assert.equal(deleted.some((n) => ['SMTP_HOST', 'SMTP_PORT', 'MAIL_PROVIDER'].includes(n)), false, 'variables are overwritten, not deleted');
+  const g = setup({ env: { ...ENV, MAIL_PROVIDER: 'gmail', SMTP_USER: 'me@gmail.com', SMTP_PASSWORD: 'p', MAIL_TO: 'a@x.test' } });
+  const del2 = [];
+  g.gh.deleteSecret = (repo, n) => del2.push(n);
+  await init(g.ctx);
+  assert.deepEqual(del2.sort(), ['RESEND_API_KEY']);
+  // blank answer or "none": nothing is deleted
+  for (const env of [ENV, { ...ENV, MAIL_PROVIDER: 'none' }]) {
+    const q = setup({ env });
+    const d = [];
+    q.gh.deleteSecret = (repo, n) => d.push(n);
+    await init(q.ctx);
+    assert.deepEqual(d, []);
+  }
+});
+
+test('the dry run says which email secrets it would remove, and removes nothing', async () => {
+  const s = setup({ flags: { yes: true, 'dry-run': true }, env: { ...ENV, MAIL_PROVIDER: 'gmail', SMTP_USER: 'me@gmail.com', SMTP_PASSWORD: 'p', MAIL_TO: 'a@x.test' } });
+  s.gh.deleteSecret = () => { throw new Error('must not delete in a dry run'); };
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  assert.match(s.o.out, /removes: RESEND_API_KEY \(/);
+  assert.match(s.o.out, /variables: [^\n]*MAIL_PROVIDER/);
+});
+
+test('createGh deleteSecret deletes by name and treats "not found" as already gone', () => {
+  const exec = execFrom({});
+  createGh({ exec }).deleteSecret('acme/web', 'SMTP_USER');
+  assert.deepEqual(exec.calls[0].args, ['secret', 'delete', 'SMTP_USER', '--repo', 'acme/web']);
+  const gone = { status: 1, stdout: '', stderr: 'failed to delete secret SMTP_USER: HTTP 404: Not Found' };
+  assert.doesNotThrow(() => createGh({ exec: execFrom({ 'gh secret delete': gone }) }).deleteSecret('acme/web', 'SMTP_USER'));
+  assert.throws(() => createGh({ exec: execFrom({ 'gh secret delete': { status: 1, stdout: '', stderr: 'HTTP 403: forbidden' } }) }).deleteSecret('acme/web', 'X'), /403|deleting secret/);
+});
+
+test('an email service name that is only an inherited object key (constructor, toString) is refused', async () => {
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    const s = setup({ env: { ...ENV, MAIL_PROVIDER: name } });
+    const removed = [];
+    s.gh.deleteSecret = (repo, n) => removed.push(n);
+    assert.equal(await init(s.ctx), 1, name);
+    assert.match(s.o.err, /MAIL_PROVIDER/);
+    assert.deepEqual(removed, []);
+  }
+});
+
+test('init --yes with only an old RESEND_API_KEY still succeeds: it warns and skips email instead of failing', async () => {
+  const s = setup({ env: { ...ENV, RESEND_API_KEY: 'rk' } });
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  assert.match(s.o.err, /email/i);
+  assert.match(s.o.err, /MAIL_FROM|MAIL_TO/);
+  assert.equal(Object.keys({ ...secretsOf(s), ...varsOf(s) }).some((k) => /^(MAIL_|SMTP_|RESEND_)/.test(k)), false);
+  // an explicit choice that is incomplete is still an error
+  const explicit = setup({ env: { ...ENV, MAIL_PROVIDER: 'resend', RESEND_API_KEY: 'rk' } });
+  assert.equal(await init(explicit.ctx), 1);
+  assert.match(explicit.o.err, /MAIL_FROM/);
+});
+
+test('init refuses a MAIL_TO that contains an invalid address, and names it', async () => {
+  const s = setup({ env: { ...ENV, MAIL_PROVIDER: 'smtp', SMTP_HOST: 'h', MAIL_FROM: 'f@x.test', MAIL_TO: 'dev@x.test, typo@' } });
+  assert.equal(await init(s.ctx), 1);
+  assert.match(s.o.err, /MAIL_TO.*typo@/);
+  assert.equal(existsSync(join(s.cwd, '.github')), false);
 });

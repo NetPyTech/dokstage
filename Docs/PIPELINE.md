@@ -111,9 +111,11 @@ Every stage's output is captured to `$RUNNER_TEMP/dokstage/last-stage.log` (capp
 
 ## Notification
 
-`notify.mjs` runs on `if: always()`. It builds an HTML email (repository, branch, commit, author, status, and for failures the failed stage plus the last 60 log lines, with the full log attached) and sends it through the Resend API.
+`notify.mjs` runs on `if: always()`. It builds an email in three states (passed, failed, cancelled or timed out) with the repository, branch, commit, author and a button to the run; for a failure it adds the failed stage and the last 60 log lines (colour codes removed), with the full log attached. It is HTML with a plain-text copy, adapts to dark mode and phone screens, and loads nothing from the internet. It is sent with the service in the `MAIL_PROVIDER` variable: `resend` (the Resend API), `gmail` or `smtp` (a hand-written SMTP client, no dependency: TLS from the start on port 465, STARTTLS on any other port, login with AUTH PLAIN or LOGIN).
 
-- No `RESEND_API_KEY`, no valid recipients in `RESEND_TO_EMAILS`, or no `RESEND_FROM_EMAIL`: skipped with a log line.
+- `MAIL_PROVIDER` unset and no `RESEND_API_KEY`, or `none`: skipped with a log line. An old setup with only `RESEND_API_KEY` is treated as `resend`.
+- A chosen provider with a missing or invalid setting (host, password, sender, no valid recipient, bad port): skipped with a `::warning::` that names it. An invalid address among several recipients is skipped with a warning and the rest still get the report.
+- A server that does not offer STARTTLS on a non-465 port is refused before any login is sent. The whole SMTP exchange is limited to 30 seconds.
 - Recipients can be written as `a@x.com, b@x.com`, a JSON array, or separated by semicolons or spaces.
 - A send error is logged as `::warning::` and never changes the run result.
 

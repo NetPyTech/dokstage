@@ -80,7 +80,8 @@ dokstage/
 | `wait-deploy.mjs` | `runWaitDeploy` | Snapshot ids, deploy, poll |
 | `health-check.mjs` | `checkHealth`, `runHealth` | Retrying probe of `HEALTH_URL` |
 | `stage.mjs` | `runStage` | Run one command, stream and capture output, record failures, `--soft` handling |
-| `notify.mjs` | `parseRecipients`, `buildEmail`, `sendEmail`, `runNotify` | Email report through Resend |
+| `notify.mjs` | `parseRecipients`, `buildEmail`, `sendEmail`, `resolveMail`, `runNotify` | Email report; picks the provider (Resend, Gmail, SMTP) from `MAIL_PROVIDER` |
+| `smtp.mjs` | `sendSmtp`, `buildMime`, `addressOf` | Dependency-free SMTP client (TLS or STARTTLS, AUTH PLAIN/LOGIN) and MIME builder |
 | `gitleaks-config.mjs` | `buildGitleaksConfig`, `RULE_ID` | Merges the repo's `.gitleaks.toml` with the `dokstage-credential-assignment` rule and writes the config Gitleaks uses |
 | `config-check.mjs` | `checkConfig`, `runConfigCheck` | Verifies required secrets/variables and URL/`SCAN_MODE` values; run as the first stage |
 | `state-dir.mjs` | `stateDir` | `$RUNNER_TEMP/dokstage` (or the OS temp dir), never the repo workspace |
@@ -103,6 +104,7 @@ These files must stay self-contained: they import only each other and Node built
 | `steps-runtime.test.js` | YAML subset, loading, ordering, secret filtering, phase running |
 | `add-steps.test.js` | `add` and `steps` commands, name validation |
 | `runtime-scripts.test.js` | wait-deploy, health check, stage runner, notifier |
+| `mail.test.js` | SMTP client against a fake server, MIME, provider choice, notifier wiring |
 | `workflow.test.js` | workflow safety rules: pins, no injection, stage names, gating |
 | `init.test.js` | `gh` wrapper, template rendering, `init` flows |
 | `upgrade-doctor.test.js` | `upgrade` and `doctor` |

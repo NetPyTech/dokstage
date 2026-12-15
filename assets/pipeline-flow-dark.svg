@@ -69,7 +69,7 @@
 <text class="m" x="1020.0" y="431.0" text-anchor="middle">Post-deploy</text><text class="s" x="1020.0" y="448.0" text-anchor="middle">optional, e.g. seed</text>
 <path d="M1086 434.0 H1097" fill="none" stroke="#AEB5C2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
 <rect x="1100" y="392" width="128" height="84" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
-<text class="m" x="1164.0" y="431.0" text-anchor="middle">Email report</text><text class="s" x="1164.0" y="448.0" text-anchor="middle">optional, via Resend</text>
+<text class="m" x="1164.0" y="431.0" text-anchor="middle">Email report</text><text class="s" x="1164.0" y="448.0" text-anchor="middle">optional: Resend or SMTP</text>
 <rect x="560" y="566" width="330" height="64" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
 <text class="n" x="725.0" y="595.0" text-anchor="middle">Any stage fails</text><text class="s" x="725.0" y="612.0" text-anchor="middle">the run stops; the email names the stage</text>
 <path d="M892 598 H1146 Q1164 598 1164 580 V480" fill="none" stroke="#E0568F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr)"/>

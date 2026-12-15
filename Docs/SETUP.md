@@ -28,9 +28,16 @@ Set by `init` through `gh`, or by hand under **Settings → Secrets and variable
 | `DOKPLOY_URL` | secret | Dokploy base URL (`https://`; a plain `http://` URL sends the API key unencrypted and triggers a warning) |
 | `DOKPLOY_API_KEY` | secret | Dokploy API key (sent as `x-api-key`) |
 | `DOKPLOY_APPLICATION_ID` | secret | from `dokstage dokploy id <project> <app>` |
-| `RESEND_API_KEY` | secret | optional; no key means no email |
-| `RESEND_TO_EMAILS` | secret | recipients, comma separated |
-| `RESEND_FROM_EMAIL` | secret | sender address verified in Resend |
+| `MAIL_PROVIDER` | variable | optional: `resend`, `gmail`, `smtp` or `none`; unset means no email (or Resend, if only `RESEND_API_KEY` is set) |
+| `MAIL_FROM` | secret | sender address for the report |
+| `MAIL_TO` | secret | recipients, comma separated |
+| `RESEND_API_KEY` | secret | provider `resend`: the Resend API key |
+| `SMTP_HOST` | variable | provider `smtp`: the mail server |
+| `SMTP_PORT` | variable | provider `smtp`: default 587 (STARTTLS); 465 = TLS from the start |
+| `SMTP_USER` | secret | providers `gmail` (your address) and `smtp` (optional login) |
+| `SMTP_PASSWORD` | secret | providers `gmail` (Google app password) and `smtp` (optional login) |
+| `RESEND_TO_EMAILS` | secret | older name for `MAIL_TO`; still read |
+| `RESEND_FROM_EMAIL` | secret | older name for `MAIL_FROM`; still read |
 | `STAGING_BRANCH` | variable | branch that deploys (default `staging`) |
 | `STAGING_RUNNER` | variable | runner **label**; unset means `ubuntu-latest` |
 | `HEALTH_URL` | variable | URL probed after deploy; must return 2xx |
@@ -74,4 +81,4 @@ Create a new key in Dokploy and save it with `gh secret set DOKPLOY_API_KEY`, th
 | `run is empty` or a `file:line` error | Fix the named step file; `dokstage steps` lists them |
 | Scanner stage fails with "the tool failed to run" | Docker is missing or cannot pull the image, or the tool rejected a flag; read the stage log. This is not a finding |
 | `fatal: No url found for submodule path 'X'` during checkout | A nested repository was committed by accident (a gitlink with no `.gitmodules` entry): `git rm --cached -- X` and add it to `.gitignore` |
-| No email, no failure | Email is skipped unless `RESEND_API_KEY`, `RESEND_TO_EMAILS` and `RESEND_FROM_EMAIL` are all set; a send error is a warning, not a failure |
+| No email, no failure | Email is skipped unless `MAIL_PROVIDER` (or an old `RESEND_API_KEY`) is set and the settings for that provider are complete; a send error or a missing setting is a `::warning::` in the Notify step, not a failure. Gmail: use an app password, not your normal password |

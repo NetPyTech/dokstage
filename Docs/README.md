@@ -13,6 +13,7 @@ New here? Start with the [project README](../README.md). It is the whole setup i
 | [SETUP.md](SETUP.md) | You need the reference: every secret and variable, scanner settings (`SCAN_MODE`), key rotation, troubleshooting |
 | [PIPELINE.md](PIPELINE.md) | You want to know what each pipeline stage does, how deploy-and-wait works, or how to update pinned versions |
 | [STEPS.md](STEPS.md) | You want to add tests, database migrations or custom steps: the file format |
+| [EMAIL.md](EMAIL.md) | You want email reports through Resend, Gmail or another SMTP server |
 
 ## Understanding and changing Dokstage
 
