@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 690" width="1280" height="690" role="img" aria-labelledby="t d">
+<title id="t">Dokstage setup flow</title><desc id="d">Setup flowchart. Before you start: a Dokploy application with Auto Deploy off, Node.js 18 or newer, and a GitHub repository you administer. Step 1 install Dokstage with npm install -g dokstage. Step 2 log in with gh auth login. Step 3 run dokstage init. Step 4 decide where it runs: GitHub-hosted is the default and needs nothing, or set up a runner on your own VM. Step 5 run dokstage doctor. Step 6 git push origin staging, or merge a pull request into staging. A green run deploys your app; a red run means open the failed stage. Step 7, optional, add tests and migrations with dokstage add.</desc>
+<defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#D3D7DF"/></pattern>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#06B6D4"/></linearGradient>
+<marker id="ar" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#4B5563"/></marker>
+<marker id="arr" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#E0568F"/></marker>
+<filter id="sh" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity="0.16"/></filter></defs>
+<style>text{font-family:Inter, 'Segoe UI', -apple-system, 'Noto Sans', Helvetica, Arial, sans-serif}.n{font-size:14px;font-weight:650;fill:#1F2937}.m{font-size:12.5px;font-weight:650;fill:#1F2937}.s{font-size:11px;fill:#4B5563}.k{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;font-size:11px;fill:#4B5563}.l{font-size:12px;font-weight:600;fill:#374151}.f{font-size:13px;font-weight:700;fill:#5B6472}.b{font-size:12px;font-weight:700;fill:#fff}</style>
+<rect width="1280" height="690" rx="20" fill="#F5F6F8"/><rect width="1280" height="690" rx="20" fill="url(#dots)"/>
+<rect x="40" y="106" width="214" height="88" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="56" y="130.0" text-anchor="start">Before you start</text>
+<text class="s" x="56" y="146.0" text-anchor="start">A Dokploy app, Auto Deploy off</text>
+<text class="s" x="56" y="162.0" text-anchor="start">Node.js 18 or newer</text>
+<text class="s" x="56" y="178.0" text-anchor="start">A GitHub repo you administer</text>
+<path d="M256 150 H282" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="284" y="110" width="176" height="80" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="372.0" y="146.0" text-anchor="middle">Install Dokstage</text>
+<text class="k" x="372.0" y="162.0" text-anchor="middle">npm install -g dokstage</text>
+<circle cx="284" cy="110" r="13" fill="url(#g)" stroke="#fff" stroke-width="2"/><text class="b" x="284" y="114.5" text-anchor="middle">1</text>
+<path d="M462 150 H490" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="492" y="110" width="176" height="80" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="580.0" y="146.0" text-anchor="middle">Log in to GitHub</text>
+<text class="k" x="580.0" y="162.0" text-anchor="middle">gh auth login</text>
+<circle cx="492" cy="110" r="13" fill="url(#g)" stroke="#fff" stroke-width="2"/><text class="b" x="492" y="114.5" text-anchor="middle">2</text>
+<path d="M670 150 H698" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="700" y="110" width="176" height="80" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="788.0" y="146.0" text-anchor="middle">Connect your repo</text>
+<text class="k" x="788.0" y="162.0" text-anchor="middle">dokstage init</text>
+<circle cx="700" cy="110" r="13" fill="url(#g)" stroke="#fff" stroke-width="2"/><text class="b" x="700" y="114.5" text-anchor="middle">3</text>
+<path d="M878 150 H904" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<g filter="url(#sh)"><path d="M1012 82 L1120 150 L1012 218 L904 150 Z" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1.8"/></g>
+<text class="n" x="1012" y="148" text-anchor="middle">Where does it run?</text><text class="s" x="1012" y="165" text-anchor="middle">Step 4</text>
+<path d="M1012 220 V236 Q1012 250 998 250 H900 Q886 250 886 264 V286" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<path d="M1012 220 V236 Q1012 250 1026 250 H1126 Q1140 250 1140 264 V286" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<text class="l" x="950" y="242" text-anchor="middle">default</text>
+<text class="l" x="1078" y="242" text-anchor="middle">or</text>
+<rect x="786" y="288" width="200" height="76" rx="8" fill="#CBF2C0" stroke="#4F9D41" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="886.0" y="322.0" text-anchor="middle">GitHub-hosted</text>
+<text class="s" x="886.0" y="338.0" text-anchor="middle">nothing to do</text>
+<rect x="1040" y="288" width="200" height="76" rx="8" fill="#E1D3FA" stroke="#8B67D6" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="1140.0" y="322.0" text-anchor="middle">Your own VM</text>
+<text class="s" x="1140.0" y="338.0" text-anchor="middle">set up a runner (Step 4)</text>
+<path d="M886 366 V390 Q886 408 868 408 H42 Q24 408 24 426 V474 Q24 492 42 492 H50" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<path d="M1140 366 V390 Q1140 408 1122 408 H872" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="52" y="452" width="190" height="80" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="147.0" y="488.0" text-anchor="middle">Check it</text>
+<text class="k" x="147.0" y="504.0" text-anchor="middle">dokstage doctor</text>
+<circle cx="52" cy="452" r="13" fill="url(#g)" stroke="#fff" stroke-width="2"/><text class="b" x="52" y="456.5" text-anchor="middle">5</text>
+<path d="M244 492 H284" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="286" y="452" width="190" height="80" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="381.0" y="480.0" text-anchor="middle">Push or merge</text>
+<text class="k" x="381.0" y="496.0" text-anchor="middle">git push origin staging</text>
+<text class="s" x="381.0" y="512.0" text-anchor="middle">or merge a pull request</text>
+<circle cx="286" cy="452" r="13" fill="url(#g)" stroke="#fff" stroke-width="2"/><text class="b" x="286" y="456.5" text-anchor="middle">6</text>
+<path d="M478 492 H520" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="522" y="452" width="210" height="80" rx="8" fill="#CBF2C0" stroke="#4F9D41" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="627.0" y="488.0" text-anchor="middle">Green run</text>
+<text class="s" x="627.0" y="504.0" text-anchor="middle">Dokploy runs your new commit</text>
+<path d="M734 492 H776" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+<rect x="778" y="452" width="250" height="80" rx="8" fill="#CBF2C0" stroke="#4F9D41" stroke-width="1.6" stroke-dasharray="6 4" filter="url(#sh)"/>
+<text class="n" x="903.0" y="488.0" text-anchor="middle">Add tests and migrations</text>
+<text class="k" x="903.0" y="504.0" text-anchor="middle">dokstage add test</text>
+<circle cx="778" cy="452" r="13" fill="url(#g)" stroke="#fff" stroke-width="2"/><text class="b" x="778" y="456.5" text-anchor="middle">7</text>
+<text class="l" x="756" y="480" text-anchor="middle">later</text>
+<path d="M381 534 V574" fill="none" stroke="#E0568F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr)"/>
+<text class="l" x="394" y="560" text-anchor="start">red?</text>
+<rect x="286" y="576" width="250" height="64" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="411.0" y="604.0" text-anchor="middle">Open the failed stage</text>
+<text class="s" x="411.0" y="620.0" text-anchor="middle">read its log, fix, push again</text>
+</svg>

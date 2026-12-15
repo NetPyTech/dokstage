@@ -1,0 +1,6 @@
+name: End-to-end tests
+phase: test
+required: true
+secrets: []
+run: |
+  {{HINT}}

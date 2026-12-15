@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 690" width="1280" height="690" role="img" aria-labelledby="t d">
+<title id="t">Dokstage pipeline flow</title>
+<desc id="d">Flowchart of one push to the staging branch. Push or merge, then a gate that stops every other branch with no scan and no deploy, then a config check. Then six scanners in order: Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor. Then lint, typecheck and build, your optional tests and migrations. Then deploy to Dokploy, wait until done, health check, your optional post-deploy steps and an email report. Any failed stage stops the run and the email report names it.</desc>
+<defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#D3D7DF"/></pattern>
+<marker id="ar" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#4B5563"/></marker>
+<marker id="arr" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#E0568F"/></marker>
+<filter id="sh" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity="0.16"/></filter></defs>
+<style>text{font-family:Inter, 'Segoe UI', -apple-system, 'Noto Sans', Helvetica, Arial, sans-serif}.n{font-size:14px;font-weight:650;fill:#1F2937}.m{font-size:12.5px;font-weight:650;fill:#1F2937}.s{font-size:11px;fill:#4B5563}.l{font-size:12px;font-weight:600;fill:#374151}.f{font-size:13px;font-weight:700;fill:#5B6472}</style>
+<rect width="1280" height="690" rx="20" fill="#F5F6F8"/><rect width="1280" height="690" rx="20" fill="url(#dots)"/>
+<rect x="40" y="110" width="130" height="80" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="105.0" y="147.0" text-anchor="middle">Push or merge</text><text class="s" x="105.0" y="164.0" text-anchor="middle">to your staging branch</text>
+<path d="M172 150 H206" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<g filter="url(#sh)"><path d="M285 92 L362 150 L285 208 L208 150 Z" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1.8"/></g>
+<text class="n" x="285" y="147" text-anchor="middle">Gate</text><text class="s" x="285" y="164" text-anchor="middle">staging branch?</text>
+<path d="M364 150 H398" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<text class="l" x="381" y="138" text-anchor="middle">yes</text>
+<path d="M285 210 V258" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+<text class="l" x="298" y="238" text-anchor="start">no</text>
+<rect x="195" y="262" width="180" height="56" rx="8" fill="#E5E7EB" stroke="#9CA3AF" stroke-width="1.6" stroke-dasharray="6 4" filter="url(#sh)"/>
+<text class="n" x="285.0" y="287.0" text-anchor="middle">Any other branch</text><text class="s" x="285.0" y="304.0" text-anchor="middle">stops: no scan, no deploy</text>
+<rect x="400" y="110" width="140" height="80" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="470.0" y="147.0" text-anchor="middle">Config check</text><text class="s" x="470.0" y="164.0" text-anchor="middle">secrets and variables set</text>
+<path d="M542 150 H592" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="594" y="64" width="660" height="172" rx="12" fill="#FFFFFF" fill-opacity="0.55" stroke="#B8BECB" stroke-width="1.5"/>
+<text class="f" x="608" y="87">Scan: runs in this order</text>
+<rect x="608" y="112" width="90" height="96" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="653.0" y="157.0" text-anchor="middle">Gitleaks</text><text class="s" x="653.0" y="174.0" text-anchor="middle">secret history</text>
+<path d="M700 160 H714" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="716" y="112" width="90" height="96" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="761.0" y="157.0" text-anchor="middle">TruffleHog</text><text class="s" x="761.0" y="174.0" text-anchor="middle">live secrets</text>
+<path d="M808 160 H822" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="824" y="112" width="90" height="96" rx="8" fill="#FFD9A6" stroke="#E08A1E" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="869.0" y="157.0" text-anchor="middle">OSV-Scanner</text><text class="s" x="869.0" y="174.0" text-anchor="middle">dependencies</text>
+<path d="M916 160 H930" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="932" y="112" width="90" height="96" rx="8" fill="#FFD9A6" stroke="#E08A1E" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="977.0" y="157.0" text-anchor="middle">Semgrep</text><text class="s" x="977.0" y="174.0" text-anchor="middle">code (SAST)</text>
+<path d="M1024 160 H1038" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="1040" y="112" width="90" height="96" rx="8" fill="#FFD9A6" stroke="#E08A1E" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="1085.0" y="157.0" text-anchor="middle">Trivy</text><text class="s" x="1085.0" y="174.0" text-anchor="middle">Docker + IaC</text>
+<path d="M1132 160 H1146" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="1148" y="112" width="90" height="96" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="1193.0" y="157.0" text-anchor="middle">zizmor</text><text class="s" x="1193.0" y="174.0" text-anchor="middle">workflow files</text>
+<path d="M924 238 V318 Q924 336 906 336 H42 Q24 336 24 354 V414 Q24 432 42 432 H48" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="44" y="352" width="442" height="150" rx="12" fill="#FFFFFF" fill-opacity="0.55" stroke="#B8BECB" stroke-width="1.5"/>
+<text class="f" x="58" y="375">Build and test</text>
+<rect x="496" y="352" width="442" height="150" rx="12" fill="#FFFFFF" fill-opacity="0.55" stroke="#B8BECB" stroke-width="1.5"/>
+<text class="f" x="510" y="375">Deploy</text>
+<rect x="948" y="352" width="288" height="150" rx="12" fill="#FFFFFF" fill-opacity="0.55" stroke="#B8BECB" stroke-width="1.5"/>
+<text class="f" x="962" y="375">Report</text>
+<rect x="52" y="392" width="128" height="84" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="116.0" y="431.0" text-anchor="middle">Lint and build</text><text class="s" x="116.0" y="448.0" text-anchor="middle">plus typecheck</text>
+<path d="M182 434.0 H199" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="202" y="392" width="128" height="84" rx="8" fill="#CBF2C0" stroke="#4F9D41" stroke-width="1.6" stroke-dasharray="6 4" filter="url(#sh)"/>
+<text class="m" x="266.0" y="431.0" text-anchor="middle">Your tests</text><text class="s" x="266.0" y="448.0" text-anchor="middle">optional step</text>
+<path d="M332 434.0 H349" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="352" y="392" width="128" height="84" rx="8" fill="#CBF2C0" stroke="#4F9D41" stroke-width="1.6" stroke-dasharray="6 4" filter="url(#sh)"/>
+<text class="m" x="416.0" y="431.0" text-anchor="middle">Migrations</text><text class="s" x="416.0" y="448.0" text-anchor="middle">optional, pre-deploy</text>
+<path d="M482 434.0 H501" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="504" y="392" width="128" height="84" rx="8" fill="#E1D3FA" stroke="#8B67D6" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="568.0" y="431.0" text-anchor="middle">Deploy to Dokploy</text><text class="s" x="568.0" y="448.0" text-anchor="middle">through its API</text>
+<path d="M634 434.0 H651" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="654" y="392" width="128" height="84" rx="8" fill="#E1D3FA" stroke="#8B67D6" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="718.0" y="431.0" text-anchor="middle">Wait until done</text><text class="s" x="718.0" y="448.0" text-anchor="middle">done or error</text>
+<path d="M784 434.0 H801" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="804" y="392" width="128" height="84" rx="8" fill="#E1D3FA" stroke="#8B67D6" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="868.0" y="431.0" text-anchor="middle">Health check</text><text class="s" x="868.0" y="448.0" text-anchor="middle">your staging URL</text>
+<path d="M934 434.0 H953" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="956" y="392" width="128" height="84" rx="8" fill="#CBF2C0" stroke="#4F9D41" stroke-width="1.6" stroke-dasharray="6 4" filter="url(#sh)"/>
+<text class="m" x="1020.0" y="431.0" text-anchor="middle">Post-deploy</text><text class="s" x="1020.0" y="448.0" text-anchor="middle">optional, e.g. seed</text>
+<path d="M1086 434.0 H1097" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="1100" y="392" width="128" height="84" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="m" x="1164.0" y="431.0" text-anchor="middle">Email report</text><text class="s" x="1164.0" y="448.0" text-anchor="middle">optional, via Resend</text>
+<rect x="560" y="566" width="330" height="64" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="725.0" y="595.0" text-anchor="middle">Any stage fails</text><text class="s" x="725.0" y="612.0" text-anchor="middle">the run stops; the email names the stage</text>
+<path d="M892 598 H1146 Q1164 598 1164 580 V480" fill="none" stroke="#E0568F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr)"/>
+<text class="l" x="1030" y="588" text-anchor="middle">on failure</text>
+<rect x="44" y="648" width="16" height="16" rx="3" fill="#FFC4DA" stroke="#E0568F" stroke-opacity="0.6"/>
+<text class="s" style="fill:#4B5563" x="68" y="661">always blocks the run</text>
+<rect x="232" y="648" width="16" height="16" rx="3" fill="#FFD9A6" stroke="#E08A1E" stroke-opacity="0.6"/>
+<text class="s" style="fill:#4B5563" x="256" y="661">blocks when SCAN_MODE=block</text>
+<rect x="470" y="648" width="16" height="16" rx="3" fill="#CBF2C0" stroke="#4F9D41" stroke-dasharray="3 2"/>
+<text class="s" style="fill:#4B5563" x="494" y="661">optional: you add it with dokstage add</text>
+</svg>

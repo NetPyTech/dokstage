@@ -1,0 +1,52 @@
+{
+  "name": "dokstage",
+  "version": "0.1.0",
+  "description": "Add a staging CI/CD pipeline for Dokploy to any GitHub repo: secret and vulnerability scans, deploy-and-wait, health check and email report",
+  "keywords": [
+    "dokploy",
+    "dokploy-deploy",
+    "staging",
+    "staging-pipeline",
+    "ci-cd",
+    "github-actions",
+    "self-hosted-runner",
+    "devsecops",
+    "security-scanning",
+    "gitleaks",
+    "trufflehog",
+    "trivy",
+    "semgrep",
+    "osv-scanner",
+    "docker",
+    "deploy",
+    "devops",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "NetPy (https://netpy.in)",
+  "type": "module",
+  "bin": {
+    "dokstage": "bin/dokstage.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates",
+    "Docs/*.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NetPyTech/dokstage.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NetPyTech/dokstage/issues"
+  },
+  "homepage": "https://github.com/NetPyTech/dokstage#readme",
+  "scripts": {
+    "test": "node --test",
+    "prepublishOnly": "npm test && node scripts/check-pack.mjs"
+  }
+}

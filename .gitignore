@@ -1,0 +1,5 @@
+node_modules/
+*.log
+.private-markers
+# private design notes only (a bare "docs/" would also match the published Docs/ on macOS and Windows)
+/docs/superpowers/

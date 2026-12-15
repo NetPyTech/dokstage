@@ -1,0 +1,6 @@
+name: Seed data
+phase: post-deploy
+required: true
+secrets: []
+run: |
+  {{HINT}}

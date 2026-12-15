@@ -1,0 +1,6 @@
+name: {{NAME}}
+phase: test
+required: true
+secrets: []
+run: |
+  {{HINT}}

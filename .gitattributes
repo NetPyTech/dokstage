@@ -1,0 +1,7 @@
+# The generated files run on Linux runners: keep LF even when Git for Windows would check out CRLF.
+bin/** text eol=lf
+templates/** text eol=lf
+*.sh text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.yml text eol=lf

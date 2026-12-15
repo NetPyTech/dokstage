@@ -1,0 +1,6 @@
+name: Post-deploy smoke test
+phase: post-deploy
+required: true
+secrets: []
+run: |
+  {{HINT}}

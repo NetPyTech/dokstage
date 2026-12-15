@@ -1,0 +1,19 @@
+{
+  "actions": {
+    "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "actions/setup-node": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+  },
+  "images": {
+    "gitleaks": "ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
+    "trufflehog": "trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452",
+    "osv-scanner": "ghcr.io/google/osv-scanner@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde",
+    "semgrep": "semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40",
+    "trivy": "ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36",
+    "zizmor": "ghcr.io/zizmorcore/zizmor@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
+  },
+  "tools": {
+    "oxlint": "1.98.0",
+    "ruff": "0.17.7"
+  },
+  "_notes": "gitleaks v8.30.1, trufflehog 3.100.1, osv-scanner v2.7.1, semgrep 1.189.0, trivy 0.77.0 (never 0.69.4, compromised), zizmor 1.33.1, checkout v7.0.1, setup-node v7.2.0. Resolved 2026-12-14."
+}

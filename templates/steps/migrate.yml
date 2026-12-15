@@ -1,0 +1,6 @@
+name: Database migrations
+phase: pre-deploy
+required: true
+secrets: [STAGING_DATABASE_URL]
+run: |
+  {{HINT}}

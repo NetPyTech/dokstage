@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-labelledby="t d">
+<title id="t">Dokstage runner layout</title><desc id="d">Diagram of several repositories on one Linux VM. Each repository has its own runner in its own folder under /opt/runners, registered to that repository and running as its own service. The runners share the VM CPU, memory, disk and Docker, and run as the same Unix user, so they share one trust boundary. Each runner runs one job at a time.</desc>
+<defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#D3D7DF"/></pattern>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#06B6D4"/></linearGradient>
+<marker id="ar" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#4B5563"/></marker>
+<marker id="arr" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#E0568F"/></marker>
+<filter id="sh" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity="0.16"/></filter></defs>
+<style>text{font-family:Inter, 'Segoe UI', -apple-system, 'Noto Sans', Helvetica, Arial, sans-serif}.n{font-size:14px;font-weight:650;fill:#1F2937}.m{font-size:12.5px;font-weight:650;fill:#1F2937}.s{font-size:11px;fill:#4B5563}.k{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;font-size:11px;fill:#4B5563}.l{font-size:12px;font-weight:600;fill:#374151}.f{font-size:13px;font-weight:700;fill:#5B6472}.b{font-size:12px;font-weight:700;fill:#fff}</style>
+<rect width="1280" height="560" rx="20" fill="#F5F6F8"/><rect width="1280" height="560" rx="20" fill="url(#dots)"/>
+<rect x="40" y="24" width="560" height="56" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="320.0" y="48.0" text-anchor="middle">One runner per repository. One folder per runner.</text>
+<text class="s" x="320.0" y="64.0" text-anchor="middle">Repeat the runner setup once for each repository</text>
+<rect x="350" y="104" width="890" height="424" rx="12" fill="#FFFFFF" fill-opacity="0.55" stroke="#B8BECB" stroke-width="1.5"/>
+<text class="f" x="364" y="127">One Linux VM</text>
+<rect x="40" y="152" width="200" height="84" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="140.0" y="182.0" text-anchor="middle">acme/api</text>
+<text class="s" x="140.0" y="198.0" text-anchor="middle">its own GitHub repository</text>
+<text class="s" x="140.0" y="214.0" text-anchor="middle">its own token</text>
+<path d="M242 194 H378" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="380" y="146" width="370" height="96" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="396" y="182.0" text-anchor="start">/opt/runners/api</text>
+<text class="k" x="396" y="198.0" text-anchor="start">runner name: vm1-api</text>
+<text class="s" x="396" y="214.0" text-anchor="start">its own service, label: staging</text>
+<text class="l" x="310" y="184" text-anchor="middle">sends jobs</text>
+<rect x="40" y="268" width="200" height="84" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="140.0" y="298.0" text-anchor="middle">acme/web</text>
+<text class="s" x="140.0" y="314.0" text-anchor="middle">its own GitHub repository</text>
+<text class="s" x="140.0" y="330.0" text-anchor="middle">its own token</text>
+<path d="M242 310 H378" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="380" y="262" width="370" height="96" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="396" y="298.0" text-anchor="start">/opt/runners/web</text>
+<text class="k" x="396" y="314.0" text-anchor="start">runner name: vm1-web</text>
+<text class="s" x="396" y="330.0" text-anchor="start">its own service, label: staging</text>
+<rect x="40" y="384" width="200" height="84" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="140.0" y="414.0" text-anchor="middle">acme/worker</text>
+<text class="s" x="140.0" y="430.0" text-anchor="middle">its own GitHub repository</text>
+<text class="s" x="140.0" y="446.0" text-anchor="middle">its own token</text>
+<path d="M242 426 H378" fill="none" stroke="#4B5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="380" y="378" width="370" height="96" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="396" y="414.0" text-anchor="start">/opt/runners/worker</text>
+<text class="k" x="396" y="430.0" text-anchor="start">runner name: vm1-worker</text>
+<text class="s" x="396" y="446.0" text-anchor="start">its own service, label: staging</text>
+<rect x="790" y="146" width="420" height="112" rx="8" fill="#C6DEFF" stroke="#4C8DE0" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="806" y="190.0" text-anchor="start">Shared by every runner</text>
+<text class="s" x="806" y="206.0" text-anchor="start">CPU, memory, disk and the Docker daemon</text>
+<text class="s" x="806" y="222.0" text-anchor="start">Plan about 2 CPU and 4 GB for each runner</text>
+<rect x="790" y="282" width="420" height="128" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="806" y="318.0" text-anchor="start">One trust boundary</text>
+<text class="s" x="806" y="334.0" text-anchor="start">All runners run as the same Unix user.</text>
+<text class="s" x="806" y="350.0" text-anchor="start">A job in one repository can read the other</text>
+<text class="s" x="806" y="366.0" text-anchor="start">runners' folders and secrets.</text>
+<text class="s" x="806" y="382.0" text-anchor="start">Put only repositories you trust equally on one VM.</text>
+<rect x="790" y="434" width="420" height="64" rx="8" fill="#CBF2C0" stroke="#4F9D41" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
+<text class="n" x="806" y="462.0" text-anchor="start">One job at a time per runner</text>
+<text class="s" x="806" y="478.0" text-anchor="start">Three runners run three jobs in parallel</text>
+</svg>
