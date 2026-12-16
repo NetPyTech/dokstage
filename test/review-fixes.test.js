@@ -167,12 +167,13 @@ test('a tests/ folder alone does not make a Node project a pytest project', () =
 test('the Dokploy URL (a repository secret) is scrubbed from the emailed log', () => {
   assert.deepEqual(secretValuesFrom({ DOKPLOY_URL: 'https://dokploy.internal.example' }), ['https://dokploy.internal.example']);
   assert.deepEqual(secretValuesFrom({ HEALTH_URL: 'https://staging.example.com' }), []);
+  assert.deepEqual(secretValuesFrom({ DOKPLOY_APPLICATION_ID: 'app-id-123456' }), ['app-id-123456'], 'the application ID is a secret in single-app mode');
 });
 
 test('gitleaks-config runs inside a named stage, so a crash is reported as that stage', () => {
   const wf = readFileSync(new URL('../templates/workflow/dokstage-staging.yml', import.meta.url), 'utf8');
-  assert.equal(/^\s*node \.dokstage\/gitleaks-config\.mjs/m.test(wf), false, 'gitleaks-config.mjs runs bare, outside stage.mjs');
-  assert.match(wf, /stage\.mjs "Secrets scan \(Gitleaks\)" -- node \.dokstage\/gitleaks-config\.mjs/);
+  assert.equal(/^\s*node "\$RUNNER_TEMP\/dokstage-runtime\/gitleaks-config\.mjs"/m.test(wf), false, 'gitleaks-config.mjs runs bare, outside stage.mjs');
+  assert.match(wf, /stage\.mjs" "Secrets scan \(Gitleaks\)" -- node "\$RUNNER_TEMP\/dokstage-runtime\/gitleaks-config\.mjs"/);
 });
 
 test('release guard (the real shell line from release.yml): a commit on main passes, one that is not on main stops the release', { skip: spawnSync('bash', ['-c', 'true']).status === 0 ? false : 'bash is not available' }, async () => {
@@ -286,7 +287,7 @@ test('Notify does not crash a finished job when checkout or Node setup never ran
   const wf = readFileSync(new URL('../templates/workflow/dokstage-staging.yml', import.meta.url), 'utf8');
   const notify = wf.slice(wf.indexOf('- name: Notify'));
   assert.match(notify, /command -v node/);
-  assert.match(notify, /\[ -f \.dokstage\/notify\.mjs \]/);
+  assert.match(notify, /\[ -f "\$RUNNER_TEMP\/dokstage-runtime\/notify\.mjs" \]/);
   assert.match(notify, /::warning::/);
 });
 
@@ -319,6 +320,15 @@ test('Dokploy client does not follow redirects (the API key must not be replayed
   const fetchImpl = async (_url, i) => { init = i; return { ok: false, status: 301, headers: { get: () => 'https://other.example/' }, text: async () => '' }; };
   const c = createClient({ baseUrl: 'http://dok.example', apiKey: 'K', fetchImpl });
   assert.equal(init, undefined);
-  await assert.rejects(() => c.listApps(), /redirect.*https:\/\/other\.example\/.*DOKPLOY_URL/is);
+  await assert.rejects(() => c.listApps(), /redirect.*https:\/\/ address.*DOKPLOY_URL/is);
   assert.equal(init.redirect, 'manual');
+});
+
+test('a redirect error names only the scheme, never the address (the Dokploy host is a secret that would reach logs and emails)', async () => {
+  const fail = (location) => async () => ({ ok: false, status: 302, headers: { get: () => location }, text: async () => '' });
+  const err = await createClient({ baseUrl: 'http://dok.example', apiKey: 'K', fetchImpl: fail('https://secret-host.example/api') }).listApps().catch((e) => e);
+  assert.match(err.message, /https:\/\/ address/);
+  assert.doesNotMatch(err.message, /secret-host/);
+  const none = await createClient({ baseUrl: 'http://dok.example', apiKey: 'K', fetchImpl: fail(null) }).listApps().catch((e) => e);
+  assert.match(none.message, /redirects to another address/);
 });

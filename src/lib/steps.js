@@ -61,7 +61,7 @@ export function choices(steps, exclude) {
 // --after=, else ask (on a terminal), else the fallback. Returns a choice or { error }.
 export async function pickPosition({ list, flag, io, interactive, fallback }) {
   let answer = flag;
-  if (answer === true) return { error: '--after needs a value, for example --after=checks' };
+  if (answer === true || answer === '') return { error: '--after needs a value, for example --after=checks' };
   if (answer === undefined && interactive) {
     list.forEach((c, i) => io.out(`  ${i + 1}) ${c.label}  [${c.key}]${c.phase === 'test' ? '' : ' (only if everything before passed)'}\n`));
     answer = await io.prompt('Where should it run? (number or name)', { default: fallback });

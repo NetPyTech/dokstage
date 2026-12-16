@@ -34,7 +34,7 @@ async function fakeSmtp({ caps = ['AUTH PLAIN LOGIN', 'STARTTLS'], authReply = '
         else if (u === 'AUTH LOGIN') { loginStage = 1; sock.write('334 VXNlcm5hbWU6\r\n'); }
         else if (u.startsWith('AUTH PLAIN')) sock.write(`${authReply}\r\n`);
         else if (u.startsWith('MAIL FROM')) sock.write(`${mailReply}\r\n`);
-        else if (u.startsWith('RCPT TO')) sock.write(`${rcptReply}\r\n`);
+        else if (u.startsWith('RCPT TO')) sock.write(`${typeof rcptReply === 'function' ? rcptReply(line) : rcptReply}\r\n`);
         else if (u === 'DATA') { inData = true; sock.write('354 go\r\n'); }
         else if (u === 'QUIT' && !noQuitReply) { sock.write('221 bye\r\n'); sock.end(); }
       }
@@ -58,7 +58,7 @@ const b64 = (s) => Buffer.from(s).toString('base64');
 test('buildMime makes a base64 HTML message with the required headers and an attachment', () => {
   const m = buildMime({ ...mail({ subject: '✅ [PASSED] CI/CD: acme/web' }), attachments: [{ filename: 'stage.log', content: b64('LOG LINE') }], boundary: 'BND', now: new Date('2026-12-15T10:00:00Z') });
   assert.match(m, /^Date: Tue, 15 Dec 2026 10:00:00 GMT\r\n/);
-  for (const h of ['From: me@example.test', 'To: a@x.test, b@x.test', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="BND"']) assert.ok(m.includes(`${h}\r\n`), h);
+  for (const h of ['From: me@example.test', 'To: a@x.test,\r\n b@x.test', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="BND"']) assert.ok(m.includes(`${h}\r\n`), h);
   assert.match(m, /Message-ID: <[\w-]+@example\.test>/);
   const subject = m.match(/Subject: ((?:.+\r\n)(?: .+\r\n)*)/)[1];
   const words = [...subject.matchAll(/=\?UTF-8\?B\?([^?]+)\?=/g)].map((x) => Buffer.from(x[1], 'base64').toString());
@@ -255,13 +255,13 @@ test('the log is readable: colour codes are removed, the "attached" note only ap
 
 test('buildMime with a plain-text copy makes multipart/alternative, nested inside mixed when there are attachments', () => {
   const alt = buildMime({ ...mail(), text: 'plain body', boundary: 'BND' });
-  assert.match(alt, /Content-Type: multipart\/alternative; boundary="BND-alt"/);
+  assert.match(alt, /Content-Type: multipart\/alternative; boundary="alt-BND"/);
   assert.ok(alt.indexOf('text/plain') < alt.indexOf('text/html'), 'plain first, HTML last (the last part is the preferred one)');
   assert.ok(alt.includes(b64('plain body')));
-  assert.ok(alt.trimEnd().endsWith('--BND-alt--'));
+  assert.ok(alt.trimEnd().endsWith('--alt-BND--'));
   const both = buildMime({ ...mail(), text: 'plain body', attachments: [{ filename: 'stage.log', content: b64('L') }], boundary: 'BND' });
   assert.match(both, /Content-Type: multipart\/mixed; boundary="BND"/);
-  assert.ok(both.indexOf('BND-alt') < both.indexOf('filename="stage.log"'));
+  assert.ok(both.indexOf('alt-BND') < both.indexOf('filename="stage.log"'));
   assert.ok(both.trimEnd().endsWith('--BND--'));
 });
 
@@ -441,7 +441,8 @@ test('one bad address in MAIL_TO is reported and skipped, and the valid recipien
   const logs = [];
   await runNotify({ MAIL_PROVIDER: 'smtp', SMTP_HOST: 'h', MAIL_FROM: 'f@x.test', MAIL_TO: 'dev@x.test, typo@', JOB_STATUS: 'success' }, { smtp: async (o) => sent.push(o), log: (m) => logs.push(m) });
   assert.deepEqual(sent[0].to, ['dev@x.test']);
-  assert.match(logs.join('\n'), /::warning::.*typo@/);
+  assert.match(logs.join('\n'), /::warning::Ignoring 1 invalid entry in MAIL_TO/);
+  assert.doesNotMatch(logs.join('\n'), /typo@/, 'MAIL_TO is a secret: its text stays out of the log');
 });
 
 test('sendSmtp is not held up by a server that never answers QUIT, and waits for the 221 when there is one', async () => {
@@ -454,4 +455,41 @@ test('sendSmtp is not held up by a server that never answers QUIT, and waits for
   await sendSmtp({ ...mail(), transport: polite.transport });
   polite.close();
   assert.ok(polite.log.includes('QUIT'));
+});
+
+test('the To: header is folded, so many recipients stay under the 998-character line limit', () => {
+  const to = Array.from({ length: 60 }, (_, i) => `recipient-${i}@long-domain-name.example.test`);
+  const m = buildMime({ ...mail({ to }), boundary: 'BND' });
+  assert.ok(m.split('\r\n').every((l) => l.length <= 998));
+  const header = m.match(/\r\nTo: ((?:.+\r\n)(?: .+\r\n)*)/)[1];
+  assert.deepEqual(header.split(',').map((a) => a.trim()), to);
+});
+
+test('the inner multipart/alternative boundary does not start with the outer one (RFC 2046)', () => {
+  const both = buildMime({ ...mail(), text: 'plain body', attachments: [{ filename: 'stage.log', content: b64('L') }], boundary: 'BND' });
+  const [outer, inner] = [...both.matchAll(/boundary="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(outer, 'BND');
+  assert.ok(inner && !inner.startsWith(outer), inner);
+});
+
+test('a refused recipient is named by position, and no address the server or Resend echoes reaches the warning', async () => {
+  // MAIL_TO is a secret, but GitHub masks only its whole value, not one address in it
+  const env = { MAIL_PROVIDER: 'smtp', SMTP_HOST: 'h', SMTP_PORT: '587', MAIL_FROM: 'ci@x.test', MAIL_TO: 'a@x.test, b@x.test', JOB_STATUS: 'success' };
+  const srv = await fakeSmtp({ rcptReply: (l) => (l.includes('b@x.test') ? '550 5.1.1 <b@x.test>: no such user here' : '250 ok') });
+  const logs = [];
+  assert.equal(await runNotify(env, { smtp: (o) => sendSmtp({ ...o, transport: srv.transport }), log: (m) => logs.push(m) }), 0);
+  srv.close();
+  const smtpWarning = logs.join('\n');
+  assert.match(smtpWarning, /::warning::.*RCPT TO \(recipient 2\).*550/);
+  for (const a of ['a@x.test', 'b@x.test']) assert.equal(smtpWarning.includes(a), false, smtpWarning);
+  const resend = [];
+  const fetchImpl = async () => ({ ok: false, status: 422, text: async () => '{"message":"Invalid `to` field: b@x.test is not valid"}' });
+  await runNotify({ ...env, MAIL_PROVIDER: 'resend', RESEND_API_KEY: 'k' }, { fetchImpl, log: (m) => resend.push(m) });
+  assert.match(resend.join('\n'), /HTTP 422/);
+  assert.equal(resend.join('\n').includes('b@x.test'), false, resend.join('\n'));
+  // an address inside another, a server that changes case, and the bare sender from a named MAIL_FROM secret
+  const tricky = [];
+  const echo = async () => ({ ok: false, status: 422, text: async () => 'refused BA@X.TEST and a@x.test; sender ci@x.test' });
+  await runNotify({ ...env, MAIL_PROVIDER: 'resend', RESEND_API_KEY: 'k', MAIL_TO: 'a@x.test, ba@x.test', MAIL_FROM: 'CI <ci@x.test>' }, { fetchImpl: echo, log: (m) => tricky.push(m) });
+  assert.match(tricky.join('\n'), /refused <recipient> and <recipient>; sender <sender>$/);
 });

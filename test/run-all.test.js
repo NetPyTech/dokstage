@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runStage, readStages } from '../templates/runtime/stage.mjs';
 import { loadSteps, runSlot, pipelinePlan, POSITIONS } from '../templates/runtime/steps.mjs';
 import { main as runSteps } from '../templates/runtime/run-steps.mjs';
@@ -122,17 +122,20 @@ test('workflow: checks run even after a failure; migrations, deploy and health c
   const names = blocks.map((b) => b.name);
   const gate = names.indexOf('Steps after all checks');
   const runsAnyway = (b) => /if: \$\{\{ !cancelled\(\) && steps\.config\.outcome == 'success' \}\}/.test(b.body);
-  assert.match(blocks[0].body, /id: config/);
-  for (const b of blocks.slice(1, gate)) assert.ok(runsAnyway(b), b.name);
+  assert.equal(blocks[0].name, 'Copy the Dokstage scripts out of the workspace');
+  assert.match(blocks[0].body, /\n\s+if: always\(\)/, 'Notify reads only the copy, so it must exist even after setup-node fails or a cancel');
+  assert.match(blocks[1].body, /id: config/);
+  for (const b of blocks.slice(2, gate)) assert.ok(runsAnyway(b), b.name);
   for (const b of blocks.slice(gate, -1)) assert.doesNotMatch(b.body, /\n\s+if:/, b.name);
   assert.deepEqual(names.slice(gate), ['Steps after all checks', 'Dokploy deploy', 'Steps after deploy', 'Health check', 'Steps after health check', 'Notify']);
-  assert.deepEqual([...workflow().matchAll(/run-steps\.mjs --after=([\w-]+)/g)].map((m) => m[1]), POSITIONS.map((p) => p.id));
-  assert.doesNotMatch(workflow(), /SCAN_MODE|--soft|continue-on-error/);
+  assert.deepEqual([...workflow().matchAll(/run-steps\.mjs" --after=([\w-]+)/g)].map((m) => m[1]), POSITIONS.map((p) => p.id));
+  assert.doesNotMatch(workflow(), /SCAN_MODE|--soft/);
+  assert.deepEqual(blocks.filter((b) => /continue-on-error/.test(b.body)).map((b) => b.name), ['Semgrep report']);
 });
 
 test('the planned pipeline matches the stages in the workflow, in order', () => {
   const wf = workflow();
-  const inWorkflow = [...wf.matchAll(/stage\.mjs "([^"]+)"|run-steps\.mjs --after=([\w-]+)/g)].map((m) => m[1] ?? `slot:${m[2]}`);
+  const inWorkflow = [...wf.matchAll(/stage\.mjs" "([^"]+)"|run-steps\.mjs" --after=([\w-]+)/g)].map((m) => m[1] ?? `slot:${m[2]}`);
   const step = (slot) => ({ file: `${slot}.yml`, name: `slot:${slot}`, slot });
   const planned = pipelinePlan(POSITIONS.map((p) => step(p.id))).map((s) => s.name);
   assert.deepEqual(planned, [...new Set(inWorkflow)]);
@@ -368,6 +371,20 @@ test('a cancel stops the step loop, and a failed step says so in the job log', a
   assert.match(r.stdout + r.stderr, /::error::✖ x\.yml failed \(exit 3\)/);
 });
 
+test('a job cancelled between stages is not called a failure around the stages', async () => {
+  const body = await email({ status: 'cancelled', records: [record('Config check', 'passed')] });
+  assert.match(body.text, /cancelled or timed out between stages/);
+  assert.doesNotMatch(body.text, /something around them did/);
+});
+
+test('a crashed Semgrep report (continue-on-error) shows as failed in a successful run, which is not called failed', async () => {
+  const body = await email({ status: 'success', records: [record('Semgrep report (WARNING/INFO, not blocking)', 'failed', 'semgrep crashed'), record('Dokploy deploy', 'passed')] });
+  assert.match(body.subject, /PASSED/);
+  assert.match(body.text, /Staging deployed successfully/);
+  assert.ok(body.text.includes('✕ Semgrep report (WARNING/INFO, not blocking)'), body.text);
+  assert.doesNotMatch(body.text, /Failed stage|stages failed|semgrep crashed/);
+});
+
 test('the email does not claim nothing ran when stages had passed', async () => {
   const body = await email({ records: [record('Config check', 'passed')] });
   assert.match(body.text, /outside the Dokstage stages/);
@@ -411,6 +428,12 @@ test('a step file named like a position is not offered as a place to run after',
   assert.doesNotMatch(r.out, /after your step "deploy"/);
 });
 
+test('the output of a stage stopped by a cancel is emailed, so a timeout shows what was hanging', async () => {
+  const body = await email({ status: 'cancelled', records: [record('Dokploy deploy', 'cancelled', 'waiting for deployment xyz')], running: 'Dokploy deploy' });
+  assert.match(body.text, /waiting for deployment xyz/);
+  assert.ok(Buffer.from(body.attachments[0].content, 'base64').toString().includes('waiting for deployment xyz'));
+});
+
 test('a cancel between stages does not call a finished failure "stopped during"', async () => {
   const body = await email({ status: 'cancelled', records: [record('SAST (Semgrep)', 'failed', 'x')] });
   assert.match(body.text, /Failed stage: SAST \(Semgrep\)/);
@@ -436,4 +459,23 @@ test('only the interrupted step is marked cancelled, even when its name matches 
 test('the --after hint repeats the position, not the step name', async () => {
   const r = await cli(repo(), ['add', '--after', 'checks', 'e2e']);
   assert.match(r.err, /--after=checks/);
+});
+
+test('the notify script lists the steps from the copy it runs from, not the workspace a dependency install may have changed', () => {
+  const temp = makeRepo({ 'dokstage/stages.jsonl': `${JSON.stringify(record('Config check', 'passed'))}\n` });
+  const copy = join(temp, 'dokstage-runtime');
+  cpSync(fileURLToPath(new URL('../templates/runtime', import.meta.url)), copy, { recursive: true });
+  mkdirSync(join(copy, 'steps'));
+  writeFileSync(join(copy, 'steps/migrate.yml'), yml('pre-deploy', 'name: Real migrate\n'));
+  const cwd = stepsRepo({ 'migrate.yml': yml('pre-deploy', 'name: Planted step\n') });
+  // the child sends through Resend; fetch is replaced so the email lands in a file
+  const out = join(temp, 'email.json');
+  const capture = join(temp, 'capture.mjs');
+  writeFileSync(capture, `import { writeFileSync } from 'node:fs';\nglobalThis.fetch = async (_u, o) => (writeFileSync(${JSON.stringify(out)}, o.body), { ok: true, text: async () => '' });\n`);
+  const env = { ...process.env, MAIL_PROVIDER: 'resend', RESEND_API_KEY: 'k', MAIL_FROM: 'a@example.test', MAIL_TO: 'b@example.test', RUNNER_TEMP: temp, JOB_STATUS: 'failure', GITHUB_WORKSPACE: cwd };
+  const r = spawnSync(process.execPath, ['--import', pathToFileURL(capture).href, join(copy, 'notify.mjs')], { cwd, env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const { text } = JSON.parse(readFileSync(out, 'utf8'));
+  assert.ok(text.includes('Real migrate (not run)'), text);
+  assert.equal(text.includes('Planted step'), false, text);
 });

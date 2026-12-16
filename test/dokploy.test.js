@@ -186,3 +186,9 @@ test('an older Dokploy (applications directly on the project, no environments) i
   assert.deepEqual(await client.listApps(), [{ project: 'P', app: 'web', environment: undefined, applicationId: 'OLD-ID' }]);
   assert.equal(await client.getApplicationId('P', 'web'), 'OLD-ID');
 });
+
+test('an error page that names the (secret) Dokploy host, like a Cloudflare 522, is quoted without the host', async () => {
+  const page = '<html><title>dok-secret.example | 522: Connection timed out</title></html>';
+  const c = createClient({ baseUrl: 'https://dok-secret.example', apiKey: 'KEY', fetchImpl: async () => res(522, page) });
+  await assert.rejects(c.listApps(), (e) => !e.message.includes('dok-secret') && /522.*\*\*\* \| 522: Connection timed out/.test(e.message));
+});

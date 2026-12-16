@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // usage: node .dokstage/run-steps.mjs --after=<position>   runs the user's steps for that place in the pipeline
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { StepFileError } from './mini-yaml.mjs';
 import { POSITIONS, loadSteps, runSlot } from './steps.mjs';
@@ -49,6 +50,6 @@ export async function main(argv, env) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exit(await main(process.argv.slice(2), process.env));
 }

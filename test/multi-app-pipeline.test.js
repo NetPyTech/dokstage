@@ -51,15 +51,20 @@ async function install(dokploy, extraEnv) {
   const env = { DOKPLOY_URL: dokploy.url, DOKPLOY_API_KEY: 'test-key-123456', DOKPLOY_PROJECT: 'stage', STAGING_BRANCH: 'staging', ...extraEnv };
   const code = await init({ positional: [], flags: { yes: true }, cwd, env, io: { out: () => {}, err: (s) => (err += s) }, deps: { gh } });
   assert.equal(code, 0, err);
-  return { cwd, store, temp: makeRepo() };
+  const run = { cwd, store, temp: makeRepo() };
+  // the workflow's own copy step: every later step runs the scripts from $RUNNER_TEMP/dokstage-runtime
+  assert.equal((await step(run, COPY)).code, 0);
+  return run;
 }
 
-// Runs one workflow step: its env block filled from the saved settings, then its node/bash lines.
+const COPY = 'Copy the Dokstage scripts out of the workspace';
+
+// Runs one workflow step: its env block filled from the saved settings, then its run lines.
 function step({ cwd, store, temp }, name, extra = {}) {
   const block = readFileSync(join(cwd, '.github/workflows/dokstage-staging.yml'), 'utf8').split(`- name: ${name}\n`)[1].split('\n      - name:')[0];
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, RUNNER_TEMP: temp, npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', OXLINT_VERSION: '1', RUFF_VERSION: '1', ...extra };
   for (const [, key, kind, ref] of block.matchAll(/^ {10}(\w+): \$\{\{ (secrets|vars)\.(\w+) \}\}$/gm)) env[key] = store[kind === 'secrets' ? 'secrets' : 'vars'][ref] ?? '';
-  const script = block.split('run: |\n')[1].split('\n').map((l) => l.trim()).filter((l) => l.startsWith('node .dokstage/')).join('\n');
+  const script = block.split('run: |\n')[1].split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
   assert.ok(script, `${name} has no command`);
   return new Promise((resolve) => {
     const child = spawn('bash', ['-eo', 'pipefail', '-c', script], { cwd, env });

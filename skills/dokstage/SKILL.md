@@ -63,7 +63,7 @@ Ask the user to do these, and wait for each:
    DOKPLOY_PROJECT='shop' DOKPLOY_APP='web' HEALTH_URL='https://staging.example.com/health' STAGING_BRANCH='staging' STAGING_RUNNER='ubuntu-latest' MAIL_PROVIDER='gmail' SMTP_USER='ci@gmail.com' MAIL_TO='team@example.com' dokstage init
    ```
 
-   Quote every value (an application name can contain spaces). For Gmail the sender is `SMTP_USER`. In PowerShell, set each value first (`$env:DOKPLOY_PROJECT = "shop"`) and then run `dokstage init`. For several apps: `DOKPLOY_APP=backend,frontend` plus `APP_DIR_BACKEND=...` and `HEALTH_URL_BACKEND=...` per app (see `Docs/SETUP.md`). If an application name exists in more than one Dokploy environment, add `DOKPLOY_ENVIRONMENT=staging`.
+   On a re-run, or when the organization already sets them, leave out the values already saved in GitHub (such as `STAGING_BRANCH` and `STAGING_RUNNER`): `init` offers them, and a value in front of the command replaces them. Quote every value (an application name can contain spaces). For Gmail the sender is `SMTP_USER`. In PowerShell, set each value first (`$env:DOKPLOY_PROJECT = "shop"`) and then run `dokstage init`. For several apps: `DOKPLOY_APP=backend,frontend` plus `APP_DIR_BACKEND=...` and `HEALTH_URL_BACKEND=...` per app (see `Docs/SETUP.md`). If an application name exists in more than one Dokploy environment, add `DOKPLOY_ENVIRONMENT=staging`.
 4. Read what they report back. Success includes the line `set GitHub secrets and variables on <owner>/<repo>`, followed by the next steps. Errors are explained in `Docs/TROUBLESHOOTING.md` (a Dokploy URL without its port, for example `:3000`, gives HTTP 404).
 5. Optional: `gh variable set DEPLOY_TIMEOUT_MINUTES --body 20` if deploys take longer than 15 minutes.
 

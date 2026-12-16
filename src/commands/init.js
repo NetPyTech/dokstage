@@ -8,6 +8,7 @@ import { addressOf } from '../../templates/runtime/smtp.mjs';
 import { createGh, isGithubHostedLabel } from '../lib/github.js';
 import { buildBundle, installFiles } from '../lib/templates.js';
 import { findBrokenGitlinks, gitlinkFix, repoRootProblem } from '../lib/git.js';
+import { CLI_VERSION, compareVersions } from './upgrade.js';
 
 const REQUIRED = ['DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_PROJECT', 'DOKPLOY_APP', 'HEALTH_URL'];
 const QUESTIONS = {
@@ -51,8 +52,9 @@ const SECRETS = ['DOKPLOY_URL', 'DOKPLOY_API_KEY'];
 const VARIABLES = ['STAGING_BRANCH', 'STAGING_RUNNER', 'HEALTH_URL'];
 
 // Returns { provider, values, error }. provider '' means "leave the email settings alone".
-async function collectMail({ flags, env, io }) {
-  const guess = env.MAIL_PROVIDER ?? (env.RESEND_API_KEY ? 'resend' : undefined); // old setups only had RESEND_*
+async function collectMail({ flags, env, io, saved }) {
+  // old setups only had RESEND_*; with a provider already saved in the repo, a leftover RESEND_API_KEY must not replace it
+  const guess = env.MAIL_PROVIDER ?? (env.RESEND_API_KEY && (!saved || saved === 'resend') ? 'resend' : undefined);
   const answer = flags.yes ? guess : await io.prompt(MAIL_ASK, { default: guess });
   const provider = String(answer ?? '').trim().toLowerCase();
   const fromEnv = (k) => env[k] ?? (provider === 'resend' && LEGACY_MAIL[k] ? env[LEGACY_MAIL[k]] : undefined);
@@ -159,11 +161,40 @@ export default async function init({ flags, cwd, env, io, deps = {} }) {
     return 1;
   }
 
+  // init without --force only adds missing files, which would leave old and new files mixed
+  const versionFile = join(cwd, '.dokstage/VERSION');
+  const installed = existsSync(versionFile) ? readFileSync(versionFile, 'utf8').trim() : CLI_VERSION;
+  const newer = compareVersions(installed, CLI_VERSION) > 0;
+  if (installed !== CLI_VERSION && (!flags.force || newer)) {
+    const how = newer ? `Update the CLI (npx dokstage@latest init)${flags.force ? ', or run `dokstage upgrade --force` to downgrade first' : ''}` : 'Run `dokstage upgrade` first, then init again';
+    io.err(`The files here come from dokstage ${installed}, but this CLI is ${CLI_VERSION}. ${how}.\n`);
+    return 1;
+  }
+
   // On a re-run, offer the values already saved in GitHub instead of silently resetting them to the defaults.
-  const existing = repo && gh.variableValues ? gh.variableValues(repo) : {};
+  const read = repo && gh.variableValues ? gh.variableValues(repo) : {};
+  if (read === null) {
+    const what = 'Could not read the variables already saved in GitHub';
+    // with --yes nobody sees the defaults before they overwrite a working setup (no local file can tell a first run apart)
+    if (flags.yes) {
+      io.err(`${what}, so --yes could reset your saved settings (such as STAGING_BRANCH, STAGING_RUNNER and the application list) to their defaults. Check that \`gh api repos/${repo}/actions/variables\` works (it needs admin access to the repository), or run \`dokstage init\` without --yes.\n`);
+      return 1;
+    }
+    io.err(`WARNING: ${what}; the defaults are offered instead of your saved values.\n`);
+  }
+  const existing = read ?? {};
   const saved = savedApps(existing.DOKPLOY_APPS);
   const current = saved.length ? { ...existing, DOKPLOY_APP: joinNames(saved.map((a) => a.name)) } : existing;
   const several = (v) => appNames(v).length > 1;
+  // interactive: an org-level STAGING_BRANCH/STAGING_RUNNER is the default to offer, so Enter keeps what the org uses
+  const orgValue = (k) => {
+    if (!repo || !(k in DEFAULTS) || !gh.getVariable) return undefined;
+    try {
+      return gh.getVariable(repo, k) || undefined;
+    } catch {
+      return undefined; // not set anywhere, or unreadable
+    }
+  };
   const values = {};
   if (flags.yes) {
     const missing = REQUIRED.filter((k) => !env[k] && !current[k] && !(k === 'HEALTH_URL' && several(env.DOKPLOY_APP || current.DOKPLOY_APP)));
@@ -179,7 +210,7 @@ export default async function init({ flags, cwd, env, io, deps = {} }) {
     }
     for (const [k, [q, opts = {}]] of Object.entries(QUESTIONS)) {
       if (k === 'HEALTH_URL' && several(values.DOKPLOY_APP)) continue; // asked per app below
-      values[k] = String((await io.prompt(q, { ...opts, default: env[k] ?? current[k] ?? opts.default })) || '').trim();
+      values[k] = String((await io.prompt(q, { ...opts, default: env[k] ?? current[k] ?? orgValue(k) ?? opts.default })) || '').trim();
       if (!values[k] && !opts.optional) {
         io.err(`${k} is required\n`);
         return 1;
@@ -212,7 +243,7 @@ export default async function init({ flags, cwd, env, io, deps = {} }) {
     }
   } else [values.DOKPLOY_APP] = names;
 
-  const mail = await collectMail({ flags, env, io });
+  const mail = await collectMail({ flags, env, io, saved: existing.MAIL_PROVIDER });
   if (mail.error) {
     io.err(`${mail.error}\n`);
     return 1;
@@ -222,7 +253,20 @@ export default async function init({ flags, cwd, env, io, deps = {} }) {
   const removeSecrets = mail.remove;
   const mailKeys = Object.keys(mail.values);
   const secretKeys = [...SECRETS, ...mailKeys.filter((k) => !MAIL_VARIABLES.includes(k))];
-  const variableKeys = [...VARIABLES.filter((k) => !(multi && k === 'HEALTH_URL')), ...mailKeys.filter((k) => MAIL_VARIABLES.includes(k))];
+  // a repo-level variable wins over an org-level one in Actions, so a plain default must not hide the org's value;
+  // only with --yes: interactively the user saw and accepted (or typed) the value, which then must be written
+  let orgKept = repo && flags.yes ? Object.keys(DEFAULTS).filter((k) => values[k] === DEFAULTS[k] && existing[k] === undefined && !env[k]) : [];
+  if (orgKept.length) {
+    let listed = [];
+    try {
+      listed = gh.listVariables?.(repo) ?? [];
+    } catch {
+      // unreadable: write the defaults as before
+    }
+    orgKept = orgKept.filter((k) => listed.includes(k));
+  }
+  for (const k of orgKept) io.out(`keeping the org-level ${k} (not set on the repo; to set it here, give ${k}=<value> in front of the command)\n`);
+  const variableKeys = [...VARIABLES.filter((k) => !(multi && k === 'HEALTH_URL') && !orgKept.includes(k)), ...mailKeys.filter((k) => MAIL_VARIABLES.includes(k))];
 
   for (const k of multi ? ['DOKPLOY_URL'] : ['DOKPLOY_URL', 'HEALTH_URL']) {
     if (!isHttpUrl(values[k])) {
@@ -361,7 +405,7 @@ Not registered yet? Re-run with --skip-runner-check.
 next steps:
   1. self-hosted runner? follow Docs/RUNNER.md and set the STAGING_RUNNER variable to its label
   2. add checks as you need them: dokstage add test   (also: migrate, seed, e2e, smoke)
-  3. review and commit .github/workflows/dokstage-staging.yml and .dokstage/, then push to ${values.STAGING_BRANCH}
+  3. review and commit .github/workflows/dokstage-staging.yml and .dokstage/, then push to ${orgKept.includes('STAGING_BRANCH') ? 'the branch in the org-level STAGING_BRANCH' : values.STAGING_BRANCH}
   4. verify any time with: dokstage doctor
 `);
   return 0;

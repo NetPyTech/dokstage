@@ -3,14 +3,29 @@
 # A failure does not stop the rest: everything that is wrong is reported at once, then the script exits 1.
 set -euo pipefail
 
-# -P: Node only runs apps.mjs as a script when given its real path, not one through a symlink
+# the folder this script lives in (its copy in RUNNER_TEMP), so apps.mjs is found from the workspace cwd
 here="$(cd "$(dirname "$0")" && pwd -P)"
 root="$PWD"
 
+# `corepack pnpm install` puts no `pnpm` (or `yarn`) on PATH, so a project script such as "build": "pnpm -r build"
+# would fail with "pnpm: not found"; corepack's own shims fix that
+if command -v corepack >/dev/null 2>&1; then
+  shims="${RUNNER_TEMP:-$(mktemp -d)}/dokstage-corepack"
+  if mkdir -p "$shims" && corepack enable --install-directory "$shims" pnpm yarn; then
+    export PATH="$shims:$PATH"
+    # the user's steps after this one run in later workflow steps, which only see PATH through $GITHUB_PATH
+    if [ -n "${GITHUB_PATH:-}" ]; then echo "$shims" >> "$GITHUB_PATH"; fi
+  fi
+fi
+
 has_script() { node -e "process.exit(require('./package.json').scripts?.['$1'] ? 0 : 1)"; }
+has_dep() { node -e "const p = require('./package.json'); process.exit(p.dependencies?.['$1'] || p.devDependencies?.['$1'] ? 0 : 1)"; }
+# under Yarn Plug'n'Play there is no node_modules/.bin, so only yarn can find the packages' binaries
+run_script() { if [ "$pnp" = yes ]; then corepack yarn run "$@"; else npm run "$@"; fi; }
 
 failed=()
 root_broken=no
+root_oxlint=no
 # check <label> <command...>: run it, and remember a failure without stopping
 check() {
   local label="$1"
@@ -21,7 +36,7 @@ check() {
   return 1
 }
 
-# node_checks <yes: install | alone: install an app folder outside the root workspace | no: already installed>
+# install_deps <yes | alone>: as for node_checks
 install_deps() {
   # install with the package manager the project uses (npm install breaks pnpm/yarn workspaces)
   if [ -f pnpm-lock.yaml ]; then
@@ -32,7 +47,8 @@ install_deps() {
       corepack pnpm install --frozen-lockfile
     fi
   elif [ -f yarn.lock ]; then
-    corepack yarn install --immutable || corepack yarn install --frozen-lockfile
+    # yarn 1 accepts --immutable silently and rewrites the lockfile, so pick the flag by the lockfile format
+    if grep -q '^__metadata:' yarn.lock; then corepack yarn install --immutable; else corepack yarn install --frozen-lockfile; fi
   elif [ -f package-lock.json ]; then
     npm ci
   else
@@ -40,25 +56,35 @@ install_deps() {
   fi
 }
 
+# node_checks <yes: install | alone: install an app folder outside the root workspace | no: already installed>
 node_checks() {
-  local where="${2:-repo root}"
+  local where="${2:-repo root}" pnp=no
   # without dependencies, lint and build would only add noise
   if [ "$1" != no ] && ! check "$where: install" install_deps "$1"; then
     if [ "$1" = yes ]; then root_broken=yes; fi
     return 0
   fi
-  if has_script lint; then check "$where: lint" npm run lint || true; else check "$where: lint" npx --yes "oxlint@${OXLINT_VERSION:?}" || true; fi
+  # the root's .pnp.cjs only serves its workspace members, not an app folder installed on its own
+  if [ -f .pnp.cjs ] || { [ "$1" = no ] && [ -f "$root/.pnp.cjs" ]; }; then pnp=yes; fi
+  if has_script lint; then
+    check "$where: lint" run_script lint || true
+  elif [ "$root_oxlint" = no ]; then # oxlint at the root already went through every folder
+    check "$where: lint" npx --yes "oxlint@${OXLINT_VERSION:?}" || true
+    if [ "$1" = yes ]; then root_oxlint=yes; fi
+  fi
   if [ -f tsconfig.json ]; then
     # never `npx tsc`: without a local typescript, npx installs an unrelated package named "tsc"
     tsc=node_modules/.bin/tsc
     if [ ! -x "$tsc" ] && [ "$1" = no ]; then tsc="$root/node_modules/.bin/tsc"; fi # hoisted by the root install
     if [ -x "$tsc" ]; then
       check "$where: typecheck" "$tsc" --noEmit || true
+    elif [ "$pnp" = yes ] && has_dep typescript; then
+      check "$where: typecheck" corepack yarn run tsc --noEmit || true
     else
       echo "::warning::tsconfig.json found but typescript is not installed (add it to devDependencies); skipping the typecheck"
     fi
   fi
-  if has_script build; then check "$where: build" npm run build || true; fi
+  if has_script build; then check "$where: build" run_script build || true; fi
 }
 
 python_checks() {

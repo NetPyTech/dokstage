@@ -23,11 +23,14 @@ export default async function dokploy({ positional, env, io, deps = {} }) {
   try {
     client = (deps.createClient ?? defaultCreateClient)(readDokployEnv(env));
   } catch (e) {
-    io.err(`${e.message}
-Set them first, for example:
+    // the "set them first" hint only fits the missing-variable error, not an invalid DOKPLOY_URL
+    const hint = e.message.startsWith('Missing environment variable')
+      ? `Set them first, for example:
   export DOKPLOY_URL=https://dokploy.example.com
   export DOKPLOY_API_KEY=...   # Dokploy > Settings > Profile > API/CLI
-`);
+`
+      : '';
+    io.err(`${e.message}\n${hint}`);
     return 1;
   }
   try {

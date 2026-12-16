@@ -76,6 +76,14 @@ test('missing credentials tell the user exactly how to set them', async () => {
   assert.match(r.err, /export DOKPLOY_API_KEY=/);
 });
 
+test('an invalid DOKPLOY_URL is named without the "set them first" hint (both variables are set)', async () => {
+  const o = { err: '' };
+  const code = await dokploy({ positional: ['apps'], flags: {}, env: { DOKPLOY_URL: 'not a url', DOKPLOY_API_KEY: 'k' }, io: { out: () => {}, err: (s) => (o.err += s) }, deps: {} });
+  assert.equal(code, 1);
+  assert.match(o.err, /DOKPLOY_URL must be a full URL/);
+  assert.doesNotMatch(o.err, /Set them first|export DOKPLOY_/);
+});
+
 test('apps shows the environment as a third column and id accepts an optional environment', async () => {
   const client = {
     listApps: async () => [{ project: 'p', app: 'web', environment: 'staging', applicationId: 'S1' }],

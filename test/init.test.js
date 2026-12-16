@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeRepo } from './helpers.js';
 import { createGh } from '../src/lib/github.js';
@@ -601,9 +601,110 @@ test('init --yes with only an old RESEND_API_KEY still succeeds: it warns and sk
   assert.match(explicit.o.err, /MAIL_FROM/);
 });
 
+test('a leftover RESEND_API_KEY does not switch a repo already set to Gmail over to Resend', async () => {
+  const s = setup({ env: { ...ENV, RESEND_API_KEY: 'rk', RESEND_FROM_EMAIL: 'f@x.test', RESEND_TO_EMAILS: 'a@x.test' } });
+  s.gh.variableValues = () => ({ MAIL_PROVIDER: 'gmail' });
+  const deleted = [];
+  s.gh.deleteSecret = (repo, n) => deleted.push(n);
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  assert.notEqual(varsOf(s).MAIL_PROVIDER, 'resend');
+  assert.equal(secretsOf(s).RESEND_API_KEY, undefined);
+  assert.deepEqual(deleted.filter((n) => n.startsWith('SMTP_')), []);
+});
+
+test('a RESEND_API_KEY still updates a repo already set to Resend (a key rotation)', async () => {
+  const s = setup({ env: { ...ENV, RESEND_API_KEY: 'new-key', MAIL_FROM: 'f@x.test', MAIL_TO: 'a@x.test' } });
+  s.gh.variableValues = () => ({ MAIL_PROVIDER: 'resend' });
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  assert.equal(secretsOf(s).RESEND_API_KEY, 'new-key');
+});
+
 test('init refuses a MAIL_TO that contains an invalid address, and names it', async () => {
   const s = setup({ env: { ...ENV, MAIL_PROVIDER: 'smtp', SMTP_HOST: 'h', MAIL_FROM: 'f@x.test', MAIL_TO: 'dev@x.test, typo@' } });
   assert.equal(await init(s.ctx), 1);
   assert.match(s.o.err, /MAIL_TO.*typo@/);
   assert.equal(existsSync(join(s.cwd, '.github')), false);
+});
+
+test('init --yes stops whenever the saved variables cannot be read, instead of resetting them to the defaults', async () => {
+  // read through the API, which every gh has (older gh lacks `variable list --json`); a failed read is null, not "nothing saved"
+  const exec = execFrom({ 'gh api': ok('{"name":"STAGING_BRANCH","value":"release"}\n{"name":"X","value":"a b"}\n') });
+  assert.deepEqual(createGh({ exec }).variableValues('acme/web'), { STAGING_BRANCH: 'release', X: 'a b' });
+  assert.ok(exec.calls[0].args.includes('repos/acme/web/actions/variables?per_page=100'));
+  assert.equal(createGh({ exec: execFrom({ 'gh api': { status: 1, stdout: '', stderr: 'HTTP 403' } }) }).variableValues('acme/web'), null);
+  // no .dokstage/VERSION here (on a branch where .dokstage is not committed), and still refused
+  const s = setup();
+  s.gh.variableValues = () => null;
+  assert.equal(await init(s.ctx), 1);
+  assert.match(s.o.err, /gh api repos\/acme\/web\/actions\/variables/);
+  assert.deepEqual(s.gh.calls.filter((c) => c[0] === 'var' || c[0] === 'secret'), []);
+  // interactive: warns and offers the defaults
+  const asked = setup({ flags: {} });
+  asked.gh.variableValues = () => null;
+  asked.ctx.io.prompt = async (q, o) => o.default ?? '';
+  assert.equal(await init(asked.ctx), 0, asked.o.err);
+  assert.match(asked.o.err, /WARNING/);
+  assert.equal(varsOf(asked).STAGING_BRANCH, 'staging');
+});
+
+test('init over an install from another version points at upgrade, and --force will not downgrade a newer one', async () => {
+  const { CLI_VERSION } = await import('../src/commands/upgrade.js');
+  const at = (version, flags = { yes: true }) => {
+    const s = setup({ flags });
+    mkdirSync(join(s.cwd, '.dokstage'));
+    writeFileSync(join(s.cwd, '.dokstage/VERSION'), `${version}\n`);
+    return s;
+  };
+  const older = at('0.0.1');
+  assert.equal(await init(older.ctx), 1);
+  assert.match(older.o.err, /dokstage 0\.0\.1.*`dokstage upgrade`/);
+  assert.equal(existsSync(join(older.cwd, '.github')), false);
+  assert.equal(await init(at('0.0.1', { yes: true, force: true }).ctx), 0, 'with --force init rewrites every file');
+  const newer = at('999.0.0', { yes: true, force: true });
+  assert.equal(await init(newer.ctx), 1);
+  assert.match(newer.o.err, /999\.0\.0.*this CLI is .*dokstage upgrade --force/);
+  assert.equal(readFileSync(join(newer.cwd, '.dokstage/VERSION'), 'utf8'), '999.0.0\n');
+  assert.equal(await init(at(CLI_VERSION).ctx), 0);
+});
+
+test('init leaves a default STAGING_BRANCH/STAGING_RUNNER unset when the org already has that variable', async () => {
+  const env = { ...ENV };
+  delete env.STAGING_BRANCH;
+  const s = setup({ env });
+  s.gh.variableValues = () => ({});
+  s.gh.listVariables = () => ['STAGING_BRANCH', 'STAGING_RUNNER', 'OTHER'];
+  assert.equal(await init(s.ctx), 0, s.o.err);
+  assert.equal(varsOf(s).STAGING_BRANCH, undefined);
+  assert.equal(varsOf(s).STAGING_RUNNER, undefined);
+  assert.match(s.o.out, /keeping the org-level STAGING_BRANCH/);
+  assert.match(s.o.out, /push to the branch in the org-level STAGING_BRANCH/, 'not the default "staging" the org value replaces');
+  // a value given in the environment, or one already saved on the repo, is still written
+  const t = setup({ env: { ...env, STAGING_RUNNER: 'ubuntu-latest' } });
+  t.gh.variableValues = () => ({ STAGING_BRANCH: 'staging' });
+  t.gh.listVariables = () => ['STAGING_BRANCH', 'STAGING_RUNNER'];
+  assert.equal(await init(t.ctx), 0, t.o.err);
+  assert.equal(varsOf(t).STAGING_BRANCH, 'staging');
+  assert.equal(varsOf(t).STAGING_RUNNER, 'ubuntu-latest');
+  // interactively the user saw the prompt: the branch they answered is written, even when it equals the default
+  const i = setup({ flags: {}, env });
+  i.gh.variableValues = () => ({});
+  i.gh.listVariables = () => ['STAGING_BRANCH'];
+  i.ctx.io.prompt = async (q, o) => (/Staging branch/.test(q) ? 'staging' : o.default ?? '');
+  assert.equal(await init(i.ctx), 0, i.o.err);
+  assert.equal(varsOf(i).STAGING_BRANCH, 'staging');
+  assert.doesNotMatch(i.o.out, /keeping the org-level/);
+  // the prompt offers the org's value, so pressing Enter keeps it rather than overriding it with "staging"
+  const asked = {};
+  const o = setup({ flags: {}, env });
+  o.gh.variableValues = () => ({});
+  o.gh.getVariable = (_repo, k) => (k === 'STAGING_BRANCH' ? 'main' : (() => { throw new Error('not set'); })());
+  o.ctx.io.prompt = async (q, opt) => { asked[q] = opt.default; return opt.default ?? ''; };
+  assert.equal(await init(o.ctx), 0, o.o.err);
+  assert.ok(Object.entries(asked).some(([q, d]) => /Staging branch/.test(q) && d === 'main'), JSON.stringify(asked));
+  assert.equal(varsOf(o).STAGING_BRANCH, 'main');
+});
+
+test('assertReady never prints credentials kept in a non-GitHub origin URL', () => {
+  const leaky = { ...healthy, 'git remote get-url': ok('https://bob:ghp_SECRET@gitlab.example.com/acme/web.git\n') };
+  assert.throws(() => createGh({ exec: execFrom(leaky) }).assertReady('/x'), (e) => /not a GitHub URL: https:\/\/gitlab\.example\.com\/acme\/web\.git$/.test(e.message) && !/SECRET|bob/.test(e.message));
 });

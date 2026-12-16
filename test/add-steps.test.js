@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { makeRepo } from './helpers.js';
 import { phaseFor, validateStepName } from '../src/lib/steps.js';
 import add from '../src/commands/add.js';
 import steps from '../src/commands/steps.js';
+import move from '../src/commands/move.js';
 import { parseStepYaml } from '../templates/runtime/mini-yaml.mjs';
 import { loadSteps } from '../templates/runtime/steps.mjs';
 
@@ -42,6 +44,45 @@ test('add refuses to overwrite an existing step', async () => {
   writeFileSync(file, 'phase: test\nrun: |\n  mine\n');
   assert.equal(await add(ctx(cwd, ['test']).c), 1);
   assert.equal(readFileSync(file, 'utf8'), 'phase: test\nrun: |\n  mine\n');
+});
+
+test('add refuses when the step exists under an upper-case extension (test.YML is already the step "test")', async () => {
+  const cwd = makeRepo({ '.dokstage/steps/test.YML': 'phase: test\nrun: |\n  mine\n' });
+  const { c, o } = ctx(cwd, ['test']);
+  assert.equal(await add(c), 1);
+  assert.match(o.err, /test\.YML already exists/);
+  assert.equal(existsSync(join(stepsDir(cwd), 'test.yml')), false);
+});
+
+test('add fails, not "created", when the write is skipped because the file exists (Test.yml on a case-insensitive disk)', async () => {
+  const cwd = makeRepo({ '.dokstage/steps/test.yml': 'mine\n' });
+  // stand-in for macOS/Windows: the listing does not show the step, yet the file is there
+  const real = fs.readdirSync;
+  fs.readdirSync = (p, ...a) => (String(p) === stepsDir(cwd) ? [] : real(p, ...a));
+  syncBuiltinESMExports();
+  try {
+    const { c, o } = ctx(cwd, ['test']);
+    assert.equal(await add(c), 1);
+    assert.match(o.err, /already exists; edit it instead/);
+    assert.doesNotMatch(o.out, /created/);
+  } finally {
+    fs.readdirSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(readFileSync(join(stepsDir(cwd), 'test.yml'), 'utf8'), 'mine\n');
+});
+
+test('add and move refuse an empty --after= instead of using the default position', async () => {
+  const cwd = makeRepo({ '.dokstage/steps/unit.yml': 'phase: test\nafter: lint-build\nrun: |\n  x\n' });
+  const { c, o } = ctx(cwd, ['migrate']);
+  c.flags = { after: '' };
+  assert.equal(await add(c), 1);
+  assert.match(o.err, /--after needs a value/);
+  assert.equal(existsSync(join(stepsDir(cwd), 'migrate.yml')), false);
+  const m = ctx(cwd, ['unit']);
+  m.c.flags = { after: '' };
+  assert.equal(await move(m.c), 1);
+  assert.match(m.o.err, /--after needs a value/);
 });
 
 test('add migrate in a repo with alembic.ini suggests alembic upgrade head', async () => {

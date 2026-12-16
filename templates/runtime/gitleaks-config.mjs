@@ -2,7 +2,7 @@
 // Builds the Gitleaks config used by the pipeline: the repo's own .gitleaks.toml (allowlists, custom rules)
 // plus one dokstage rule. The default generic rule ignores all-letter secrets and values containing common
 // words ("stopwords"), so keys like that slip through; this rule catches long high-entropy credential values.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stateDir } from './state-dir.mjs';
@@ -36,7 +36,7 @@ export function buildGitleaksConfig(repoConfig) {
   return base + EXTRA_RULES;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const repoConfig = existsSync('.gitleaks.toml') ? readFileSync('.gitleaks.toml', 'utf8') : null;
   const dir = stateDir(process.env);
   mkdirSync(dir, { recursive: true });

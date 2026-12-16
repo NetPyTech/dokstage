@@ -15,7 +15,7 @@ Email is optional. A send that fails is only a `::warning::` (a yellow warning l
 | `smtp` | Host, port, optional user and password, a sender, the recipients | variables `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`; secrets `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_TO` |
 | `none` | Nothing | variable `MAIL_PROVIDER` |
 
-Passwords, keys and addresses are GitHub **secrets**. The service name, host and port are not sensitive, so they are **variables**: as secrets, GitHub would hide words like `smtp` and `587` everywhere in the job log, including the diagnostics at the end of this page. The workflow's Notify step hands them all to `.dokstage/notify.mjs`.
+Passwords, keys and addresses are GitHub **secrets**. The service name, host and port are not sensitive, so they are **variables**: as secrets, GitHub would hide words like `smtp` and `587` everywhere in the job log, including the diagnostics at the end of this page. The workflow's Notify step hands them all to `notify.mjs`, run from the copy of `.dokstage/` the job makes at its start.
 
 Type these values into `dokstage init` in your own terminal, or set them with `gh secret set`. Never paste an API key or password into a chat, an issue or a commit.
 
@@ -61,7 +61,7 @@ Set the email values as environment variables, together with the Dokploy values 
 MAIL_PROVIDER=gmail SMTP_USER=me@gmail.com SMTP_PASSWORD="abcd efgh ijkl mnop" MAIL_TO=team@example.com dokstage init --yes
 ```
 
-For `smtp` also set `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` and, if the server needs a login, `SMTP_USER` and `SMTP_PASSWORD`. For `resend` set `RESEND_API_KEY`, `MAIL_FROM` and `MAIL_TO`. `MAIL_TO` takes `a@x.com, b@x.com`, a JSON array, or addresses separated by semicolons or spaces.
+For `smtp` also set `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` and, if the server needs a login, `SMTP_USER` and `SMTP_PASSWORD`. For `resend` set `RESEND_API_KEY`, `MAIL_FROM` and `MAIL_TO`. Without `MAIL_PROVIDER`, a `RESEND_API_KEY` alone picks `resend` only when the repository has no email service saved yet, or already uses Resend; to switch a saved service to Resend, set `MAIL_PROVIDER=resend`. `MAIL_TO` takes `a@x.com, b@x.com`, a JSON array, or addresses separated by semicolons or spaces.
 
 ## Check that email works
 
@@ -73,8 +73,8 @@ For `smtp` also set `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` and, if the server nee
 ## What the email report contains
 
 - **Three states**, each with its own colour, subject and headline: `✅ [PASSED]`, `🚨 [FAILED]` and `⚠️ [CANCELLED]` (a job that was cancelled or timed out).
-- **At a glance:** a status badge, a one-line headline (for example "The staging pipeline failed at Dokploy deploy"), then repository, branch, commit (linked, with its message) and author.
-- **Every stage and step**, marked passed (✓), failed (✕) or not run (–), so you see all problems of one push together.
+- **At a glance:** a status badge, a one-line headline (for example "The staging pipeline failed at Dokploy deploy"), then repository, branch, commit (linked, with its message) and author. A run cancelled or timed out while no stage was running says "The job was cancelled or timed out between stages" (or "before any stage ran").
+- **Every stage and step**, marked passed (✓), failed (✕), cancelled (! with `(cancelled)`) or not run (– with `(not run)`), so you see all problems of one push together.
 - **For a failure:** the failed stages in a highlighted box and the last lines of each (60 for one failure, 40 each for several), with terminal colour codes removed. Their full output is attached as `stage.log`.
 - **One button** opens the workflow run.
 - **Everywhere:** light and dark mode, a layout that fits a phone, a short preview line in the inbox list, and a plain-text copy for mail programs that do not show HTML. Nothing is loaded from the internet, so there are no tracking pixels and no blocked images.
@@ -102,14 +102,14 @@ The Notify step log says why. Common messages:
 | `Email notifications are off` | The `MAIL_PROVIDER` variable is unset (and there is no `RESEND_API_KEY`), or it is `none`. Run `dokstage init` and choose a service |
 | `MAIL_PROVIDER is "..." but must be resend, gmail, smtp or none` | The variable has a typo. Fix it with `gh variable set MAIL_PROVIDER --body gmail` (or your service) |
 | `MAIL_PROVIDER=smtp needs SMTP_HOST, MAIL_TO ...` | A setting of the chosen service is missing or invalid. The message names it |
-| `Ignoring invalid address(es) in MAIL_TO` | One recipient is not a valid address. The others still get the report |
+| `Ignoring 1 invalid entry in MAIL_TO` (or `N invalid entries`) | That many recipients are not valid addresses. The message does not show them, because `MAIL_TO` is a secret: check it with the person who set it, or set it again with `gh secret set MAIL_TO`. The others still get the report |
 | `SMTP login failed: 535 ...` | Wrong user or password. For Gmail use an app password, not your normal password |
 | `does not offer STARTTLS` | Use port 465, or a server that offers STARTTLS |
 | `offers no login method I support (PLAIN or LOGIN)` | The server only accepts another login method. Use a different SMTP server or a relay |
-| `SMTP RCPT TO ... failed: 550` | The server refused a recipient |
+| `SMTP RCPT TO (recipient N) failed: 550` | The server refused the Nth address in `MAIL_TO` (the address itself is not shown, because `MAIL_TO` is a secret) |
 | `SMTP timed out after 30000ms` | The server is unreachable from the runner; outgoing SMTP ports are sometimes blocked on a network |
 | A certificate error such as `self-signed certificate` | The mail server uses a private certificate authority. See **Private certificate authority** above |
-| `Resend returned HTTP 4xx: ...` | Resend rejected the email; the text after the colon says why, often a sender domain that is not verified or a wrong API key |
-| `Cannot send the email report: Node.js or .dokstage/notify.mjs is missing` | The job failed before checkout or Node setup finished. Open the run to see the first failed step |
+| `Resend returned HTTP 4xx: ...` | Resend rejected the email; the text after the colon says why, often a sender domain that is not verified or a wrong API key. Any address in it shows as `<recipient>` or `<sender>`, because `MAIL_TO` and `MAIL_FROM` are secrets |
+| `Cannot send the email report: Node.js or the Dokstage scripts are missing` | The job failed before checkout, Node setup or the step that copies the Dokstage scripts finished. Open the run to see the first failed step |
 
 A push can also end without a report when you push several times quickly: GitHub cancels a queued run that a newer push replaces, before it starts. The newest run reports. See also [more reasons no email arrived](TROUBLESHOOTING.md#why-did-no-email-arrive).

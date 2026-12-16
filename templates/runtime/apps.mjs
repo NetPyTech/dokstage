@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Several applications in one repo: the DOKPLOY_APPS variable, a JSON list of {name, id, dir, health}.
 // Also records what happened to each app, so the email can say so.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -102,7 +102,7 @@ export function writeResults(tempDir, results) {
 
 // For lint-build.sh: `apps.mjs dirs` prints the app folders, one per line; `apps.mjs member <dir>` exits 0 for a
 // workspace member of the project in the current folder.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   if (process.argv[2] === 'member') process.exit(isWorkspaceMember(process.cwd(), process.argv[3] ?? '') ? 0 : 1);
   try {
     console.log([...new Set((parseApps(process.env) ?? []).map((a) => a.dir))].join('\n'));

@@ -74,7 +74,7 @@ test('runner label comes from vars.STAGING_RUNNER with an ubuntu-latest default'
 });
 
 test('scanners are marked --scan, so a crashed tool is not mistaken for findings', () => {
-  const line = (name) => wf.split('\n').find((l) => l.includes(`stage.mjs "${name}`));
+  const line = (name) => wf.split('\n').find((l) => l.includes(`stage.mjs" "${name}`));
   for (const n of ['Dependency scan', 'SAST (Semgrep)', 'Docker/IaC scan']) assert.match(line(n), /--scan/, n);
 });
 
@@ -85,7 +85,7 @@ test('lint-build.sh is valid bash', async () => {
 });
 
 test('Gitleaks prints each finding (-v) with secrets redacted, so a failure is actionable', () => {
-  const line = wf.split('\n').find((l) => l.includes('stage.mjs "Secrets scan (Gitleaks)') && l.includes('docker run'));
+  const line = wf.split('\n').find((l) => l.includes('stage.mjs" "Secrets scan (Gitleaks)') && l.includes('docker run'));
   assert.match(line, /gitleaks\}\}|gitleaks@/);
   assert.match(line, /\sgit\s[^\n]*-v\b/);
   assert.match(line, /--redact/);
@@ -105,19 +105,19 @@ test('each toJSON(secrets) is an explicit, documented zizmor exception', () => {
 test('Gitleaks uses the merged config (repo allowlist + dokstage credential rule)', () => {
   const idx = wf.indexOf('name: Secrets scan (Gitleaks)');
   const block = wf.slice(idx, wf.indexOf('name: Secrets scan (TruffleHog)'));
-  assert.match(block, /node \.dokstage\/gitleaks-config\.mjs/);
+  assert.match(block, /node "\$RUNNER_TEMP\/dokstage-runtime\/gitleaks-config\.mjs"/);
   assert.match(block, /--config \/dokstage\/gitleaks\.toml/);
   assert.match(block, /\$RUNNER_TEMP\/dokstage\/gitleaks\.toml:\/dokstage\/gitleaks\.toml:ro/);
 });
 
 test('Semgrep also reports WARNING/INFO findings in a separate non-blocking stage, before the ERROR gate', () => {
-  const report = wf.split('\n').find((l) => l.includes('stage.mjs "Semgrep report'));
+  const report = wf.split('\n').find((l) => l.includes('stage.mjs" "Semgrep report'));
   assert.ok(report, 'report stage missing');
   assert.match(report, /--scan/);
   assert.match(report, /--severity=WARNING/);
   assert.match(report, /--severity=INFO/);
   assert.doesNotMatch(report, /--error/);
-  assert.ok(wf.indexOf('Semgrep report') < wf.indexOf('stage.mjs "SAST (Semgrep)"'));
+  assert.ok(wf.indexOf('Semgrep report') < wf.indexOf('stage.mjs" "SAST (Semgrep)"'));
 });
 
 test('both jobs have a timeout', () => {
@@ -125,14 +125,14 @@ test('both jobs have a timeout', () => {
 });
 
 test('TruffleHog output is stripped of the raw secret it prints for verified hits', () => {
-  const line = wf.split('\n').find((l) => l.includes('stage.mjs "Secrets scan (TruffleHog)'));
+  const line = wf.split('\n').find((l) => l.includes('stage.mjs" "Secrets scan (TruffleHog)'));
   assert.match(line, /--hide=/);
   assert.match(line, /Raw result/);
 });
 
 test('the config check runs through stage.mjs (so a failure is named in the email) and OSV tolerates "no lockfiles"', () => {
-  assert.ok(wf.split('\n').some((l) => l.includes('stage.mjs "Config check"') && l.includes('config-check.mjs')));
-  const osv = wf.split('\n').find((l) => l.includes('stage.mjs "Dependency scan'));
+  assert.ok(wf.split('\n').some((l) => l.includes('stage.mjs" "Config check"') && l.includes('config-check.mjs')));
+  const osv = wf.split('\n').find((l) => l.includes('stage.mjs" "Dependency scan'));
   assert.match(osv, /--ok-exit=128/);
 });
 
@@ -158,14 +158,26 @@ test('both jobs have a timeout; runBodies sees folded (>) blocks; the config-che
 });
 
 test('Trivy uses its own findings exit code (3) so a Trivy crash (exit 1) is a tool failure, not "findings"', () => {
-  const line = wf.split('\n').find((l) => l.includes('stage.mjs "Docker/IaC scan'));
+  const line = wf.split('\n').find((l) => l.includes('stage.mjs" "Docker/IaC scan'));
   assert.match(line, /--exit-code 3/);
   assert.match(line, /--findings-exit=3/);
 });
 
 test('Gitleaks, TruffleHog and zizmor run as scans with their own findings codes, so a tool failure is not reported as findings', () => {
-  const line = (s) => wf.split('\n').find((l) => l.includes(`stage.mjs "${s}`) && l.includes('docker run'));
+  const line = (s) => wf.split('\n').find((l) => l.includes(`stage.mjs" "${s}`) && l.includes('docker run'));
   assert.match(line('Secrets scan (Gitleaks)'), /--scan --findings-exit=3 .*--exit-code 3/);
   assert.match(line('Secrets scan (TruffleHog)'), /--scan --findings-exit=183 .*--fail/);
   assert.match(line('Workflow security (zizmor)'), /--scan --findings-exit=11,12,13,14 /);
+});
+
+test('Dokstage scripts are copied out of the workspace before Config check, and no later step runs them from the workspace', () => {
+  const staging = wf.slice(wf.indexOf('\n  staging:'));
+  const copy = staging.indexOf('- name: Copy the Dokstage scripts out of the workspace');
+  const config = staging.indexOf('- name: Config check');
+  assert.ok(copy > 0 && copy < config, 'copy step must come before Config check');
+  assert.ok(copy < staging.indexOf('- name: Lint, typecheck and build'), 'lint-build (which installs dependencies) must run after the copy');
+  assert.match(staging.slice(copy, config), /cp -RL \.dokstage "\$RUNNER_TEMP\/dokstage-runtime"/);
+  // after the copy, any workspace path to a Dokstage script could have been rewritten by a dependency's install script
+  assert.doesNotMatch(staging.slice(config), /(^|[\s"=])\.dokstage\//m);
+  assert.match(staging.slice(config), /run-steps\.mjs" --after=config-check --dir="\$RUNNER_TEMP\/dokstage-runtime\/steps"/);
 });

@@ -42,6 +42,8 @@ Every `dokstage` command exits with `0` on success, `1` when something failed, a
 | `folder "x" does not exist in this repo` | The question asks for the folder that holds the app's code (`backend`), not the Dokploy application name. `.` means the whole repository. Nothing was saved, so run `init` again |
 | `application "x" is listed twice` | Give each application name once |
 | `... would both read APP_DIR_X and HEALTH_URL_X; run init without --yes` | Two app names turn into the same environment variable name. Run `dokstage init` without `--yes` and answer the questions |
+| `Could not read the variables already saved in GitHub` | `init` reads them with `gh api repos/<owner>/<repo>/actions/variables`, which needs admin access to the repository. Any run with `--yes` then stops, so it cannot reset your saved values to the defaults; without `--yes` it warns and offers the defaults. Check that the `gh api` command works, or run `dokstage init` without `--yes` |
+| `The files here come from dokstage X, but this CLI is Y` | `.dokstage/VERSION` does not match this CLI. If the files are older, run `dokstage upgrade`, then `init` again. If they are newer, update the CLI (`npx dokstage@latest init`), or run `dokstage upgrade --force` to go back to this version |
 | `installed pipeline is older and cannot deploy several applications` | Run `dokstage upgrade`, then `dokstage init` again |
 | `MAIL_PROVIDER must be resend, gmail, smtp or none`, `... is required to email reports through ...`, `MAIL_TO has an invalid address` | An email setting is missing or wrong; the message names it. See [email setup for each service](EMAIL.md) |
 | `skipped <file> (exists; use --force to overwrite)` | Normal on a second run: `init` keeps files that exist. To refresh them, use `dokstage upgrade` ([how to upgrade Dokstage](UPGRADING.md)) |
@@ -56,7 +58,7 @@ Every `dokstage` command exits with `0` on success, `1` when something failed, a
 | `Dokploy lookup failed: ... HTTP 401` (or `403`) | Dokploy rejected the API key. Create a new key in Dokploy and run `init` again |
 | `Dokploy lookup failed: fetch failed (ECONNREFUSED)` or `(ENOTFOUND)` | Your computer cannot reach that address: a wrong host name or port, or Dokploy is not running |
 | `Dokploy lookup failed: ... timed out after 15000ms` | Dokploy did not answer within 15 seconds. Check that the URL and port are right and the server is up |
-| `... redirects to ... Set DOKPLOY_URL to that address (use https://)` | The URL forwards somewhere else, often from `http://` to `https://`. Use the address the message names |
+| `... redirects to an https:// address. Set DOKPLOY_URL to the address it redirects to (use https://)` | The URL forwards somewhere else, often from `http://` to `https://`. The message shows only the scheme, so the Dokploy host stays out of logs. Open your `DOKPLOY_URL` in a browser to see where it lands, and use that address |
 | `Unexpected response from Dokploy ... Check that DOKPLOY_URL points at your Dokploy instance` | The URL answers, but it is not the Dokploy API (for example your app's domain). Use the address you open the Dokploy dashboard with |
 | `Dokploy application not found: <project>/<app>` | No application with that name in that project. List them with `dokstage dokploy apps` and copy the names exactly |
 | `... exists in more than one environment ...` | The same app name is in several Dokploy environments (for example production and staging). Answer the environment question, or set `DOKPLOY_ENVIRONMENT` |
@@ -110,10 +112,11 @@ Every `dokstage` command exits with `0` on success, `1` when something failed, a
 | Symptom | Cause and fix |
 |---|---|
 | A scanner stage fails with `the tool failed to run (exit N); this is not a scan result` | Docker is missing or cannot pull the image, or the tool crashed. Read the stage log. On your own runner, check `sudo -iu github-runner docker info` |
-| Dependency, code or Docker scan fails | Each scanner blocks at its own level: any OSV-Scanner vulnerability, a Semgrep ERROR, a Trivy HIGH or CRITICAL. Findings in the `Semgrep report` stage are only listed. Fix it, or [record it in the scanner's ignore file](SETUP.md#scanners-what-blocks-a-deploy) |
+| Dependency, code or Docker scan fails | Each scanner blocks at its own level: any OSV-Scanner vulnerability, a Semgrep ERROR, a Trivy HIGH or CRITICAL. Findings in the `Semgrep report` stage are only listed, and a crash of that stage is marked failed but does not block the deploy. Fix it, or [record it in the scanner's ignore file](SETUP.md#scanners-what-blocks-a-deploy) |
 | Secrets scan fails on old commits | Gitleaks reads the whole git history. Rotate the key first, then [allowlist the old commits or rewrite history](PIPELINE.md#gitleaks-secret-scanning-of-the-whole-git-history) |
 | Workflow security fails on **your own** workflow files | zizmor reads every file in `.github/workflows`. Pin each action to a commit SHA, add `permissions: contents: read`, and set `persist-credentials: false` on checkout |
-| `repo root: install failed` (or `<dir>: install failed`) | The dependency install failed. The pipeline uses `npm ci` (or pnpm and yarn with a frozen lockfile), which fails when the lockfile does not match `package.json`. Run the install on your computer, commit the updated lockfile and push |
+| `repo root: install failed` (or `<dir>: install failed`) | The dependency install failed. The pipeline uses `npm ci` (or pnpm and yarn with a frozen lockfile: `--immutable` for Yarn 2+, `--frozen-lockfile` for Yarn 1), which fails when the lockfile does not match `package.json`. Run the install on your computer, commit the updated lockfile and push |
+| pnpm or yarn is the wrong version, or Yarn 1 runs for a Yarn 2+ project | Without a `packageManager` field in `package.json`, corepack picks a default version (for yarn, Yarn 1). Pin it, for example `"packageManager": "yarn@4.5.0"` |
 | `<dir>: folder not found` in Lint, typecheck and build | An app folder in `DOKPLOY_APPS` does not exist (renamed or not committed). The other folders are still checked; fix the list with `dokstage init` |
 | Lint or build cannot find modules in an app folder | The folder is not in the root workspace and cannot install on its own: list it under `workspaces` (pnpm: `packages` in `pnpm-workspace.yaml`), or commit a lockfile in it |
 | `tsconfig.json found but typescript is not installed` | A warning: the typecheck was skipped. Add `typescript` to `devDependencies` |
@@ -121,6 +124,7 @@ Every `dokstage` command exits with `0` on success, `1` when something failed, a
 | Next.js: `tsc` says `Cannot find name 'PageProps'` | Next.js creates that type during `next typegen` or a build. Make the lint script `next typegen && eslint` |
 | `python3 -m venv` fails on your own runner | Install `python3-venv` on the VM |
 | `✖ <file> failed (exit N)` | One of your own steps failed. Its output is just above this line in the log |
+| `a background process it started is still running; its later output is not shown` | A step started something with `&` (such as `npm start &` before end-to-end tests). The stage ends 2 seconds after its command exits, and its output pipe is closed, so the process can stop when it next prints. Start and stop it within the same step |
 | `"..." changes data, and a "test" step now runs even when other checks fail` | An older step file (reported by the Config check, which stops the run). Run `dokstage move <name> --after=checks` ([how to upgrade Dokstage](UPGRADING.md#upgrade-from-02-to-03-what-changed)) |
 | `every step must pass now: remove the "required" line` | An older step file has `required: false` (reported by the Config check, which stops the run). Delete the line |
 | `two files are named "..."` | You have both `<name>.yml` and `<name>.yaml` (reported by the Config check, which stops the run). Keep one |

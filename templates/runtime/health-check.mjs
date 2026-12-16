@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isHttpUrl, parseApps, readResults, writeResults } from './apps.mjs';
 import { stateDir } from './state-dir.mjs';
@@ -57,6 +58,6 @@ async function checkOne(env, { log, ...opts }) {
   return ok ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exit(await runHealth(process.env));
 }

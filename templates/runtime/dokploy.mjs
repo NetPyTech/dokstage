@@ -19,8 +19,16 @@ export function createClient({ baseUrl, apiKey, fetchImpl = fetch, requestTimeou
   }
   if (!apiKey) throw new DokployError('DOKPLOY_API_KEY is empty');
   const root = baseUrl.replace(/\/+$/, '');
-  // Upstream bodies can echo request headers (the API key); never put the key or a huge body in an error.
-  const safe = (text) => String(text).split(apiKey).join('***').slice(0, 500);
+  // Upstream bodies can echo request headers (the API key), and error pages name the host (Cloudflare's 52x <title>),
+  // which is part of the secret DOKPLOY_URL; never put either, or a huge body, in an error.
+  let hostname = '';
+  try {
+    hostname = new URL(root).hostname;
+  } catch {
+    // checked above to look like a URL; an unparseable one has no host to hide
+  }
+  const hide = [apiKey, ...(hostname.length >= 4 ? [hostname] : [])];
+  const safe = (text) => hide.reduce((t, s) => t.split(s).join('***'), String(text)).slice(0, 500);
 
   async function request(method, path, body) {
     const signal = AbortSignal.timeout(requestTimeoutMs);
@@ -43,7 +51,15 @@ export function createClient({ baseUrl, apiKey, fetchImpl = fetch, requestTimeou
       throw e;
     }
     if (res.status >= 300 && res.status < 400) {
-      throw new DokployError(`Dokploy ${method} ${path} redirects to ${res.headers?.get?.('location') ?? 'another address'}. Set DOKPLOY_URL to that address (use https://).`, res.status);
+      // only the scheme: the full address would print the secret Dokploy host into logs and emails
+      const location = res.headers?.get?.('location');
+      let to = 'another address';
+      try {
+        if (location) to = `an ${new URL(location, root).protocol}// address`;
+      } catch {
+        // unreadable Location header: keep the generic wording
+      }
+      throw new DokployError(`Dokploy ${method} ${path} redirects to ${to}. Set DOKPLOY_URL to the address it redirects to (use https://).`, res.status);
     }
     if (!res.ok) throw new DokployError(`Dokploy ${method} ${path} failed: HTTP ${res.status} ${safe(text)}`.trim(), res.status);
     if (!text) return null;
@@ -56,7 +72,7 @@ export function createClient({ baseUrl, apiKey, fetchImpl = fetch, requestTimeou
 
   const asList = (data, path) => {
     if (Array.isArray(data)) return data;
-    throw new DokployError(`Unexpected response from Dokploy ${path} (expected a list, got ${data === null ? 'an empty body' : typeof data === 'string' ? `text: "${data.slice(0, 40).replace(/\s+/g, ' ')}"` : typeof data}). Check that DOKPLOY_URL points at your Dokploy instance.`);
+    throw new DokployError(`Unexpected response from Dokploy ${path} (expected a list, got ${data === null ? 'an empty body' : typeof data === 'string' ? `text: "${safe(data).slice(0, 40).replace(/\s+/g, ' ')}"` : typeof data}). Check that DOKPLOY_URL points at your Dokploy instance.`);
   };
 
   async function listApps() {
