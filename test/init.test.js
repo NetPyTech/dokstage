@@ -118,7 +118,7 @@ test('init --yes writes workflow and runtime, sets secrets with the resolved app
   assert.equal(secrets.DOKPLOY_API_KEY, 'KEY-123');
   const vars = Object.fromEntries(s.gh.calls.filter((c) => c[0] === 'var').map((c) => [c[1], c[2]]));
   assert.equal(vars.STAGING_BRANCH, 'staging');
-  assert.equal(vars.SCAN_MODE, 'warn');
+  assert.equal(vars.SCAN_MODE, undefined);
   assert.equal(vars.STAGING_RUNNER, 'ubuntu-latest');
   for (const f of ['.github/workflows/dokstage-staging.yml', '.dokstage/stage.mjs']) {
     const t = readFileSync(join(s.cwd, f), 'utf8');
@@ -248,14 +248,7 @@ test('assertReady rejects "inside .git" (work-tree false) and accepts an origin 
   assert.deepEqual(createGh({ exec: execFrom(slash) }).assertReady('/x'), { repo: 'acme/web' });
 });
 
-test('init validates SCAN_MODE (case-insensitive) and the URLs before doing anything', async () => {
-  const bad = setup({ env: { ...ENV, SCAN_MODE: 'strict' } });
-  assert.equal(await init(bad.ctx), 1);
-  assert.match(bad.o.err, /SCAN_MODE/);
-  assert.equal(existsSync(join(bad.cwd, '.github')), false);
-  const up = setup({ env: { ...ENV, SCAN_MODE: 'BLOCK' } });
-  assert.equal(await init(up.ctx), 0, up.o.err);
-  assert.equal(up.gh.calls.find((c) => c[1] === 'SCAN_MODE')[2], 'block');
+test('init validates the URLs before doing anything', async () => {
   const noScheme = setup({ env: { ...ENV, DOKPLOY_URL: 'dokploy.example.com' } });
   assert.equal(await init(noScheme.ctx), 1);
   assert.match(noScheme.o.err, /DOKPLOY_URL/);
@@ -402,8 +395,8 @@ test('a network failure while checking the gh login is reported as a network pro
   assert.throws(() => createGh({ exec: execFrom({ ...healthy, 'gh auth status': { status: 1, stdout: '', stderr: 'You are not logged into any GitHub hosts. Run gh auth login to authenticate.' } }) }).assertReady('/x'), /gh auth login/);
 });
 
-test('re-running init keeps the values already set in GitHub (SCAN_MODE=block, a self-hosted runner) instead of resetting them to defaults', async () => {
-  const existing = { SCAN_MODE: 'block', STAGING_RUNNER: 'staging', STAGING_BRANCH: 'release', HEALTH_URL: 'https://old.example/h' };
+test('re-running init keeps the values already set in GitHub (a branch, a self-hosted runner) instead of resetting them to defaults', async () => {
+  const existing = { STAGING_RUNNER: 'staging', STAGING_BRANCH: 'release', HEALTH_URL: 'https://old.example/h' };
   const env = { ...ENV };
   delete env.STAGING_BRANCH;
   delete env.HEALTH_URL;
@@ -412,7 +405,6 @@ test('re-running init keeps the values already set in GitHub (SCAN_MODE=block, a
   env.HEALTH_URL = 'https://new.example/h'; // an explicit answer still wins
   assert.equal(await init(s.ctx), 0, s.o.err);
   const vars = Object.fromEntries(s.gh.calls.filter((c) => c[0] === 'var').map((c) => [c[1], c[2]]));
-  assert.equal(vars.SCAN_MODE, 'block');
   assert.equal(vars.STAGING_RUNNER, 'staging');
   assert.equal(vars.STAGING_BRANCH, 'release');
   assert.equal(vars.HEALTH_URL, 'https://new.example/h');
@@ -422,7 +414,7 @@ test('re-running init keeps the values already set in GitHub (SCAN_MODE=block, a
   p.ctx.deps.gh.variableValues = () => existing;
   p.ctx.io.prompt = async (q, o) => { asked[q] = o.default; return o.default ?? 'https://x.example'; };
   await init(p.ctx);
-  assert.ok(Object.entries(asked).some(([q, d]) => /Scan mode/.test(q) && d === 'block'), JSON.stringify(asked));
+  assert.ok(!Object.keys(asked).some((q) => /scan mode/i.test(q)), JSON.stringify(asked));
   assert.ok(Object.entries(asked).some(([q, d]) => /Runner LABEL/.test(q) && d === 'staging'));
 });
 

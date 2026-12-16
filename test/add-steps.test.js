@@ -68,7 +68,7 @@ test('every generated template parses, but loadSteps rejects it until edited', a
   assert.throws(() => loadSteps(stepsDir(cwd)), /run is empty/);
 });
 
-test('steps prints phase, file and name in run order, and (none) when empty', async () => {
+test('steps prints the pipeline with your steps in order, and (none) when there are none', async () => {
   const empty = ctx(makeRepo(), []);
   assert.equal(await steps(empty.c), 0);
   assert.match(empty.o.out, /\(none\)/);
@@ -79,9 +79,8 @@ test('steps prints phase, file and name in run order, and (none) when empty', as
   });
   const r = ctx(cwd, []);
   assert.equal(await steps(r.c), 0);
-  const lines = r.o.out.trim().split('\n');
-  assert.match(lines[0], /^test\s+t\.yml\s+Unit$/);
-  assert.match(lines[1], /^pre-deploy\s+m\.yml\s+Migrate$/);
+  const mine = r.o.out.split('\n').filter((l) => l.startsWith('+ '));
+  assert.deepEqual(mine, ['+ Unit  (t.yml, check)', '+ Migrate  (m.yml, only if all checks pass)']);
 });
 
 test('steps surfaces a step file error with exit 1', async () => {

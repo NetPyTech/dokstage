@@ -109,7 +109,20 @@ sudo ./svc.sh status
 
 ### 7. Tell Dokstage the label
 
-The **label** is what you passed to `--labels` (`staging`), **not the runner name** (`my-app-runner`). Jobs ask for a label; a name never matches. During `dokstage init`, answer the runner question with `staging`, or set it later:
+#### Runner name or label?
+
+Every runner has both, and Dokstage only ever wants the **label**, not the runner name:
+
+| | Name | Label |
+|---|---|---|
+| What it is | the runner's own title | a tag on the runner; jobs ask for a tag |
+| Set by | `--name my-app-runner` | `--labels staging`, plus the automatic `self-hosted`, `Linux`, `X64` |
+| Where you see it | the list under **Settings → Actions → Runners** | click the runner in that list |
+| Type it at `Runner LABEL`? | **No** | **Yes**: `staging` |
+
+`self-hosted` is a label too and works, but it matches any self-hosted runner the repository can reach, so your own label is safer.
+
+Jobs ask for a label; a name never matches. During `dokstage init`, answer the runner question with `staging`, or set it later:
 
 ```bash
 gh variable set STAGING_RUNNER --body staging
@@ -117,7 +130,7 @@ gh variable set STAGING_RUNNER --body staging
 
 Run it **on your own computer, inside your project folder**, not in the runner folder: that folder is not a git repository, so `gh` could not tell which repository you mean. (From anywhere else, add `--repo <owner>/<repo>`.)
 
-`dokstage init` checks the label against your repository's runners and refuses one that matches none, so a wrong value is caught early. If you only want the automatic label, `self-hosted` also works and matches any self-hosted runner in the repository.
+`dokstage init` checks the label against your repository's runners and refuses one that matches none, so a wrong value is caught early.
 
 ## Run several repositories on one VM
 
@@ -206,6 +219,8 @@ If the VM is already gone, open **Settings → Actions → Runners**, click the 
 | `A runner exists with the same name` | Names must be unique within a repository. Pick another `--name`, or add `--replace` to take over a runner you deleted. |
 | `permission denied ... docker.sock` in a scanner stage | The service user is not in the `docker` group, or the group change did not apply: `sudo usermod -aG docker github-runner`, then `sudo ./svc.sh stop && sudo ./svc.sh start`. |
 | Two runners behave strangely or one keeps going offline | They share one folder or one copied configuration. Give every runner its own folder with a fresh package and registration. |
+| `init` says `Runner label "..." matches no runner` | You probably typed the runner's name. Type a label: see [Runner name or label?](#runner-name-or-label) |
+| `init` warns `could not verify the runner label` | `gh` could not list the repository's runners (it needs admin access). `init` carries on; check by hand that the runner has that label |
 | `dokstage doctor` says the label could not be verified | Organization-level runners are only visible to organization admins. Check the label by hand on the runner page. |
 
 ## Security notes

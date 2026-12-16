@@ -50,7 +50,7 @@ test('README is the whole path in order: install -> GitHub CLI + login -> init -
   for (const a of anchors) assert.ok(slugs.has(a), `contents link #${a} matches no heading`);
   for (const s of ['github.com/NetPyTech/dokstage', 'netpy.in', 'MIT', 'not affiliated with or endorsed by Dokploy or GitHub', 'TruffleHog', 'AGPL-3.0', 'dokploy apps', 'Docs/RUNNER.md', 'Docs/SETUP.md', 'Docs/PIPELINE.md', 'Docs/STEPS.md', 'Docs/ARCHITECTURE.md', 'Docs/CODEBASE.md', 'Docs/DEVELOPMENT.md']) assert.ok(t.includes(s), s);
   for (const s of ['npx github:<owner>', 'UNLICENSED', 'GETTING-STARTED']) assert.equal(t.includes(s), false, s);
-  assert.ok(t.split('\n').length <= 600, `README has ${t.split('\n').length} lines`);
+  assert.ok(t.split('\n').length <= 700, `README has ${t.split('\n').length} lines`);
 });
 
 test('there is a single guide: no separate getting-started file to keep in sync', () => {
@@ -72,7 +72,7 @@ test('RUNNER chapter: one repo, several repos on one VM, org-level, upkeep, remo
 test('SETUP is reference only: no runner install steps, links to the guide and the runner chapter, keeps the config tables', () => {
   const t = read('Docs/SETUP.md');
   for (const s of ['config.sh', 'svc.sh']) assert.equal(t.includes(s), false, `${s} belongs in RUNNER.md`);
-  for (const s of ['../README.md', 'RUNNER.md', 'DOKPLOY_APPLICATION_ID', 'SCAN_MODE', 'DEPLOY_TIMEOUT_MINUTES', 'repository root', 'org-level', '--on-runner', 'Rotating']) assert.ok(t.includes(s), s);
+  for (const s of ['../README.md', 'RUNNER.md', 'DOKPLOY_APPLICATION_ID', 'what blocks a deploy', 'DEPLOY_TIMEOUT_MINUTES', 'repository root', 'org-level', '--on-runner', 'Rotating']) assert.ok(t.includes(s), s);
   assert.ok(t.split('\n').length < 150, `SETUP has ${t.split('\n').length} lines`);
 });
 

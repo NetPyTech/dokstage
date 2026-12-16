@@ -18,7 +18,6 @@ const QUESTIONS = {
   HEALTH_URL: ['Staging health URL to probe after deploy'],
   STAGING_BRANCH: ['Staging branch', { default: 'staging' }],
   STAGING_RUNNER: ['Runner LABEL (ubuntu-latest, self-hosted, or a custom label; not the runner\'s name)', { default: 'ubuntu-latest' }],
-  SCAN_MODE: ['Scan mode (warn or block)', { default: 'warn' }],
 };
 // Email reports: the user picks a service, and only that service's questions follow.
 const MAIL_ASK = 'Email reports through resend, gmail, smtp or none (blank = leave the email settings as they are)';
@@ -47,9 +46,9 @@ const LEGACY_MAIL = { MAIL_FROM: 'RESEND_FROM_EMAIL', MAIL_TO: 'RESEND_TO_EMAILS
 // Not sensitive, so they are variables: as secrets GitHub would hide "smtp" or "587" everywhere in the job log.
 const MAIL_VARIABLES = ['MAIL_PROVIDER', 'SMTP_HOST', 'SMTP_PORT'];
 const MAIL_SECRETS = ['RESEND_API_KEY', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM', 'MAIL_TO'];
-const DEFAULTS = { STAGING_BRANCH: 'staging', STAGING_RUNNER: 'ubuntu-latest', SCAN_MODE: 'warn' };
+const DEFAULTS = { STAGING_BRANCH: 'staging', STAGING_RUNNER: 'ubuntu-latest' };
 const SECRETS = ['DOKPLOY_URL', 'DOKPLOY_API_KEY'];
-const VARIABLES = ['STAGING_BRANCH', 'STAGING_RUNNER', 'HEALTH_URL', 'SCAN_MODE'];
+const VARIABLES = ['STAGING_BRANCH', 'STAGING_RUNNER', 'HEALTH_URL'];
 
 // Returns { provider, values, error }. provider '' means "leave the email settings alone".
 async function collectMail({ flags, env, io }) {
@@ -225,11 +224,6 @@ export default async function init({ flags, cwd, env, io, deps = {} }) {
   const secretKeys = [...SECRETS, ...mailKeys.filter((k) => !MAIL_VARIABLES.includes(k))];
   const variableKeys = [...VARIABLES.filter((k) => !(multi && k === 'HEALTH_URL')), ...mailKeys.filter((k) => MAIL_VARIABLES.includes(k))];
 
-  values.SCAN_MODE = String(values.SCAN_MODE ?? '').trim().toLowerCase() || 'warn';
-  if (!['warn', 'block'].includes(values.SCAN_MODE)) {
-    io.err(`SCAN_MODE must be "warn" or "block" (got "${values.SCAN_MODE}")\n`);
-    return 1;
-  }
   for (const k of multi ? ['DOKPLOY_URL'] : ['DOKPLOY_URL', 'HEALTH_URL']) {
     if (!isHttpUrl(values[k])) {
       io.err(`${k} must be a full URL starting with http:// or https:// (got "${values[k]}")\n`);

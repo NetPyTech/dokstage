@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 690" width="1280" height="690" role="img" aria-labelledby="t d">
 <title id="t">Dokstage pipeline flow</title>
-<desc id="d">Flowchart of one push to the staging branch. Push or merge, then a gate that stops every other branch with no scan and no deploy, then a config check. Then six scanners in order: Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor. Then lint, typecheck and build, your optional tests and migrations. Then deploy to Dokploy, wait until done, health check, your optional post-deploy steps and an email report. Any failed stage stops the run and the email report names it.</desc>
+<desc id="d">Flowchart of one push to the staging branch. Push or merge, then a gate that stops every other branch with no scan and no deploy, then a config check. Then six scanners in order: Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor. Then lint, typecheck and build, your optional tests and migrations. Then deploy to Dokploy, wait until done, health check, your optional post-deploy steps and an email report. Every check runs even if one fails; the deploy happens only if all passed, and the email report lists each result.</desc>
 <defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#2B2D34"/></pattern>
 <marker id="ar" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#AEB5C2"/></marker>
 <marker id="arr" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 z" fill="#E0568F"/></marker>
@@ -71,13 +71,13 @@
 <rect x="1100" y="392" width="128" height="84" rx="8" fill="#FFF2A8" stroke="#D4B800" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
 <text class="m" x="1164.0" y="431.0" text-anchor="middle">Email report</text><text class="s" x="1164.0" y="448.0" text-anchor="middle">optional: Resend or SMTP</text>
 <rect x="560" y="566" width="330" height="64" rx="8" fill="#FFC4DA" stroke="#E0568F" stroke-width="1.6" stroke-opacity="0.55" filter="url(#sh)"/>
-<text class="n" x="725.0" y="595.0" text-anchor="middle">Any stage fails</text><text class="s" x="725.0" y="612.0" text-anchor="middle">the run stops; the email names the stage</text>
+<text class="n" x="725.0" y="595.0" text-anchor="middle">Any stage fails</text><text class="s" x="725.0" y="612.0" text-anchor="middle">no deploy; the email lists every result</text>
 <path d="M892 598 H1146 Q1164 598 1164 580 V480" fill="none" stroke="#E0568F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr)"/>
 <text class="l" x="1030" y="588" text-anchor="middle">on failure</text>
 <rect x="44" y="648" width="16" height="16" rx="3" fill="#FFC4DA" stroke="#E0568F" stroke-opacity="0.6"/>
 <text class="s" style="fill:#A3AAB8" x="68" y="661">always blocks the run</text>
 <rect x="232" y="648" width="16" height="16" rx="3" fill="#FFD9A6" stroke="#E08A1E" stroke-opacity="0.6"/>
-<text class="s" style="fill:#A3AAB8" x="256" y="661">blocks when SCAN_MODE=block</text>
+<text class="s" style="fill:#A3AAB8" x="256" y="661">scanner: also blocks the run</text>
 <rect x="470" y="648" width="16" height="16" rx="3" fill="#CBF2C0" stroke="#4F9D41" stroke-dasharray="3 2"/>
 <text class="s" style="fill:#A3AAB8" x="494" y="661">optional: you add it with dokstage add</text>
 </svg>

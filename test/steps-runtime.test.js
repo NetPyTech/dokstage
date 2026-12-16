@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeRepo } from './helpers.js';
 import { parseStepYaml, StepFileError } from '../templates/runtime/mini-yaml.mjs';
-import { loadSteps, runPhase } from '../templates/runtime/steps.mjs';
+import { loadSteps, runSlot } from '../templates/runtime/steps.mjs';
 
 const migrate = `name: Database migrations
 phase: pre-deploy
@@ -30,7 +30,7 @@ test('parseStepYaml throws StepFileError for tab-indented or nested content', ()
 
 const dirWith = (files) => `${makeRepo(Object.fromEntries(Object.entries(files).map(([k, v]) => [`steps/${k}`, v])))}/steps`;
 
-test('loadSteps orders by phase then filename', () => {
+test('loadSteps orders by where a step runs, then filename', () => {
   const dir = dirWith({
     'b-seed.yml': 'phase: post-deploy\nrun: |\n  echo s\n',
     'z-test.yml': 'phase: test\nrun: |\n  echo z\n',
@@ -40,9 +40,9 @@ test('loadSteps orders by phase then filename', () => {
   assert.deepEqual(loadSteps(dir).map((s) => s.file), ['a-test.yml', 'z-test.yml', 'm.yml', 'b-seed.yml']);
 });
 
-test('loadSteps applies defaults: required true, no secrets, name from filename', () => {
+test('loadSteps applies defaults: no secrets, name from filename, the usual place for its phase', () => {
   const [s] = loadSteps(dirWith({ 'unit.yml': 'phase: test\nrun: |\n  npm test\n' }));
-  assert.deepEqual({ name: s.name, required: s.required, secrets: s.secrets }, { name: 'unit', required: true, secrets: [] });
+  assert.deepEqual({ name: s.name, after: s.after, secrets: s.secrets }, { name: 'unit', after: 'lint-build', secrets: [] });
 });
 
 test("loadSteps throws StepFileError naming file and line for unknown phase 'deploy'", () => {
@@ -59,62 +59,42 @@ test('loadSteps returns [] for a missing directory', () => {
   assert.deepEqual(loadSteps('/nonexistent/dokstage-steps'), []);
 });
 
-const step = (o) => ({ file: 'x.yml', name: 'x', phase: 'test', required: true, secrets: [], run: 'true', ...o });
-const fakeSpawn = () => {
+const step = (o) => ({ id: 'x', file: 'x.yml', name: 'x', phase: 'test', slot: 'lint-build', secrets: [], run: 'true', ...o });
+const fakeRun = () => {
   const calls = [];
-  const fn = (cmd, args, opts) => {
-    calls.push({ cmd, args, env: opts.env });
-    return { status: fn.statuses?.shift() ?? 0 };
+  const fn = async (s, env, missing) => {
+    calls.push({ env, missing });
+    return fn.statuses?.shift() ?? 0;
   };
   fn.calls = calls;
   return fn;
 };
 
-test('runPhase exports only declared secrets and never DOKSTAGE_SECRETS', () => {
-  const spawn = fakeSpawn();
-  const r = runPhase({
-    steps: [step({ secrets: ['A'] })], phase: 'test', spawn,
-    secrets: { A: 'a-val', B: 'b-val' }, env: { PATH: '/bin', DOKSTAGE_SECRETS: '{"B":"b"}' },
-  });
+test('a step gets only its declared secrets, never DOKSTAGE_SECRETS', async () => {
+  const run = fakeRun();
+  const r = await runSlot({ steps: [step({ secrets: ['A'] })], slot: 'lint-build', run, secrets: { A: 'a-val', B: 'b-val' }, env: { PATH: '/bin', DOKSTAGE_SECRETS: '{"B":"b"}' } });
   assert.equal(r.ok, true);
-  assert.equal(spawn.calls[0].env.A, 'a-val');
-  assert.equal(spawn.calls[0].env.B, undefined);
-  assert.equal(spawn.calls[0].env.DOKSTAGE_SECRETS, undefined);
-  assert.deepEqual(spawn.calls[0].args.slice(0, 2), ['-eo', 'pipefail']);
+  assert.equal(run.calls[0].env.A, 'a-val');
+  assert.equal(run.calls[0].env.B, undefined);
+  assert.equal(run.calls[0].env.DOKSTAGE_SECRETS, undefined);
 });
 
-test('runPhase fails a step whose declared secret is missing and names it', () => {
-  const logs = [];
-  const r = runPhase({ steps: [step({ secrets: ['NEEDED'] })], phase: 'test', spawn: fakeSpawn(), secrets: {}, log: (m) => logs.push(m) });
-  assert.equal(r.ok, false);
-  assert.match(logs.join('\n'), /NEEDED/);
+test('a declared secret that is missing is named to the runner of the step', async () => {
+  const run = fakeRun();
+  await runSlot({ steps: [step({ secrets: ['NEEDED'] })], slot: 'lint-build', run, secrets: {} });
+  assert.deepEqual(run.calls[0].missing, ['NEEDED']);
 });
 
-test('runPhase: required:false failure is warned and the next step still runs', () => {
-  const spawn = fakeSpawn();
-  spawn.statuses = [1, 0];
-  const r = runPhase({ steps: [step({ file: 'a.yml', required: false }), step({ file: 'b.yml' })], phase: 'test', spawn });
-  assert.equal(r.ok, true);
-  assert.deepEqual(r.results.map((x) => x.status), ['warned', 'passed']);
+test('runSlot only runs steps of the requested place', async () => {
+  const run = fakeRun();
+  await runSlot({ steps: [step({ slot: 'checks' })], slot: 'lint-build', run });
+  assert.equal(run.calls.length, 0);
 });
 
-test('runPhase: a required failure stops later steps', () => {
-  const spawn = fakeSpawn();
-  spawn.statuses = [1];
-  const r = runPhase({ steps: [step({ file: 'a.yml' }), step({ file: 'b.yml' })], phase: 'test', spawn });
-  assert.equal(r.ok, false);
-  assert.equal(spawn.calls.length, 1);
-});
-
-test('runPhase only runs steps of the requested phase', () => {
-  const spawn = fakeSpawn();
-  runPhase({ steps: [step({ phase: 'post-deploy' })], phase: 'test', spawn });
-  assert.equal(spawn.calls.length, 0);
-});
-
-test('runPhase with the real bash fails on a non-zero exit', () => {
-  const r = runPhase({ steps: [step({ run: 'exit 3' })], phase: 'test', env: { PATH: process.env.PATH } });
-  assert.equal(r.ok, false);
+test('a step with a non-zero exit fails the real run-steps command', async () => {
+  const { main } = await import('../templates/runtime/run-steps.mjs');
+  const dir = dirWith({ 'x.yml': 'phase: test\nrun: |\n  exit 3\n' });
+  assert.equal(await main(['--after=lint-build', `--dir=${dir}`], { PATH: process.env.PATH, RUNNER_TEMP: makeRepo() }), 1);
 });
 
 test('step files with Windows (CRLF) line endings parse the same as LF', () => {
@@ -134,19 +114,11 @@ test('unsupported block scalar styles (|-, |+, >) are rejected, not run as a lit
   }
 });
 
-test('runPhase reports why a step could not start (e.g. bash missing)', () => {
-  const logs = [];
-  const spawn = () => ({ status: null, error: new Error('spawn bash ENOENT') });
-  const r = runPhase({ steps: [step({})], phase: 'test', spawn, log: (m) => logs.push(m) });
-  assert.equal(r.ok, false);
-  assert.match(logs.join('\n'), /ENOENT/);
-});
-
 test('run-steps accepts a --dir whose path contains "="', async () => {
   const { main } = await import('../templates/runtime/run-steps.mjs');
   // the step fails, so a wrongly truncated --dir (no steps found => success) would make this test fail
   const dir = `${makeRepo({ 'a=b/steps/x.yml': 'phase: test\nrun: |\n  exit 1\n' })}/a=b/steps`;
-  assert.equal(main(['--phase=test', `--dir=${dir}`], { PATH: process.env.PATH }), 1);
+  assert.equal(await main(['--after=lint-build', `--dir=${dir}`], { PATH: process.env.PATH, RUNNER_TEMP: makeRepo() }), 1);
 });
 
 test('an unknown key in a step file (e.g. the typo "secerts") is an error naming file:line, not silently ignored', () => {
@@ -168,13 +140,11 @@ test('tabs in the indentation of a run: block are an error with file:line, not a
   assert.throws(() => parseStepYaml('run: |\n\techo hi\n', 'a.yml'), (e) => e instanceof StepFileError && /a\.yml:2/.test(e.message) && /tab/i.test(e.message));
 });
 
-test('a declared secret named like an object property (toString, constructor, __proto__) counts as MISSING unless it really exists', () => {
+test('a declared secret named like an object property (toString, constructor, __proto__) counts as MISSING unless it really exists', async () => {
   for (const name of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
-    const logs = [];
-    const spawn = fakeSpawn();
-    const r = runPhase({ steps: [step({ secrets: [name] })], phase: 'test', spawn, secrets: {}, log: (m) => logs.push(m) });
-    assert.equal(r.ok, false, name);
-    assert.equal(spawn.calls.length, 0, `${name}: the step must not run`);
-    assert.match(logs.join(), new RegExp(name));
+    const run = fakeRun();
+    await runSlot({ steps: [step({ secrets: [name] })], slot: 'lint-build', run, secrets: {} });
+    assert.deepEqual(run.calls[0].missing, [name]);
+    assert.equal(Object.hasOwn(run.calls[0].env, name), false, name);
   }
 });

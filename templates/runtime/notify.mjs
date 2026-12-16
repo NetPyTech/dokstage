@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { stateDir } from './state-dir.mjs';
 import { sendSmtp, addressOf } from './smtp.mjs';
 import { readResults } from './apps.mjs';
+import { readStages } from './stage.mjs';
+import { loadSteps, pipelinePlan } from './steps.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -33,20 +35,36 @@ const stripAnsi = (s) => String(s).replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '');
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace";
 
-export function buildEmail({ status, failedStep, repo, branch, sha, runUrl, commitMsg, author, logTail, logAttached, apps = [] }) {
+// Scanners and linters quote the source they flag, which can be a hardcoded secret: leave those lines out of the email.
+export function withoutSource(log) {
+  const out = [];
+  let quoting = false; // Semgrep wraps a long source line onto unmarked, deeply indented lines
+  for (const line of stripAnsi(log).split('\n')) {
+    const quoted = line.includes('┆') || /^\s*>?\s*\d+\s*[|│┌└[]/.test(line) || (quoting && /^\s{12,}\S/.test(line));
+    if (!quoted) out.push(line);
+    else if (!quoting) out.push('[source lines not emailed]');
+    quoting = quoted;
+  }
+  return out.join('\n');
+}
+
+export function buildEmail({ status, failedStep, during = true, repo, branch, sha, runUrl, commitMsg, author, logTail, logAttached, apps = [], stages = [] }) {
   const key = String(status).toLowerCase();
   const st = STATES[key] ?? STATES.failure;
   const ok = st === STATES.success;
   const stopped = st === STATES.cancelled;
   const short = String(sha).slice(0, 7);
   const subject = `${st.tag} CI/CD: ${repo} (${branch} - ${short})`;
+  const failures = stages.filter((s) => s.status === 'failed').length;
+  const several = failures > 1 ? `${failures} stages failed` : '';
   const headline = ok ? 'Staging deployed successfully'
     : stopped ? 'The staging pipeline was cancelled or timed out'
-      : failedStep ? `The staging pipeline failed at ${failedStep}` : 'The staging pipeline failed before the first Dokstage stage';
-  const why = !ok && !failedStep ? 'Checkout, Node setup, or the job itself failed before any stage ran. Open the run for details.' : '';
+      : several ? `The staging pipeline failed: ${several}` : failedStep ? `The staging pipeline failed at ${failedStep}`
+        : stages.length ? 'The staging pipeline failed outside the Dokstage stages' : 'The staging pipeline failed before the first Dokstage stage';
+  const why = !ok && !failedStep ? `${stages.length ? 'No stage reported a failure: something around them did.' : 'Checkout, Node setup, or the job itself failed before any stage ran.'} Open the run for details.` : '';
   const log = !ok ? stripAnsi(logTail || '').replace(/\s+$/, '') : '';
   const logLines = log ? log.split('\n').length : 0;
-  const preview = `${ok ? 'Deployed' : stopped ? 'Cancelled' : failedStep ? `Failed at ${failedStep}` : 'Failed'} · ${repo} · ${branch} · ${short}`;
+  const preview = `${ok ? 'Deployed' : stopped ? 'Cancelled' : several ? several : failedStep ? `Failed at ${failedStep}` : 'Failed'} · ${repo} · ${branch} · ${short}`;
   const repoUrl = `https://github.com/${repo}`;
   const commitUrl = `${repoUrl}/commit/${sha}`;
 
@@ -61,7 +79,10 @@ export function buildEmail({ status, failedStep, repo, branch, sha, runUrl, comm
     author ? row('Author', esc(author)) : '',
     appLines.length ? row('Apps', appLines.map(esc).join('<br>')) : '',
   ].join('');
-  const callout = ok ? '' : `<tr><td class="pad" style="padding:8px 32px 0"><div style="border-left:4px solid ${st.accent};background:${st.tint};border-radius:6px;padding:12px 16px;font:14px/1.5 ${FONT};color:#1f2328" class="callout">${failedStep ? `<strong>${stopped ? 'Stopped during' : 'Failed stage'}:</strong> ${esc(failedStep)}` : esc(why)}</div></td></tr>`;
+  const MARKS = { passed: ['✓', '#1a7f37', ''], failed: ['✕', '#cf222e', ''], cancelled: ['!', '#9a6700', ' (cancelled)'], 'not run': ['–', '#6b7280', ' (not run)'] };
+  const stageLines = stages.map((s) => `${MARKS[s.status][0]} ${s.name}${MARKS[s.status][2]}`);
+  const stageBlock = stages.length ? `<tr><td class="pad" style="padding:20px 32px 0"><div class="mu" style="font:600 13px/1.4 ${FONT};color:#6b7280;margin-bottom:6px">Stages and steps</div>${stages.map((s) => `<div class="tx" style="font:14px/1.8 ${FONT};color:#1f2328"><span style="display:inline-block;width:20px;font-weight:700;color:${MARKS[s.status][1]}">${MARKS[s.status][0]}</span>${esc(s.name)}<span class="mu" style="color:#6b7280">${MARKS[s.status][2]}</span></div>`).join('')}</td></tr>` : '';
+  const callout = ok ? '' : `<tr><td class="pad" style="padding:8px 32px 0"><div style="border-left:4px solid ${st.accent};background:${st.tint};border-radius:6px;padding:12px 16px;font:14px/1.5 ${FONT};color:#1f2328" class="callout">${failedStep ? `<strong>${stopped && during ? 'Stopped during' : several ? 'Failed stages' : 'Failed stage'}:</strong> ${esc(failedStep)}` : esc(why)}</div></td></tr>`;
   const logBlock = log ? `<tr><td class="pad" style="padding:20px 32px 0"><div class="mu" style="font:600 13px/1.4 ${FONT};color:#6b7280;margin-bottom:8px">Last ${logLines} line${logLines === 1 ? '' : 's'} of output${logAttached ? ' · the full log is attached as stage.log' : ''}</div><pre class="code" style="margin:0;background:#0d1117;color:#e6edf3;padding:14px 16px;border-radius:8px;font:12px/1.55 ${MONO};white-space:pre-wrap;word-break:break-word">${esc(log)}</pre></td></tr>` : '';
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(subject)}</title>
@@ -82,6 +103,7 @@ export function buildEmail({ status, failedStep, repo, branch, sha, runUrl, comm
 <p class="mu" style="margin:0;font:14px/1.5 ${FONT};color:#6b7280">${esc(repo)} &middot; ${esc(branch)}</p></td></tr>
 ${callout}
 <tr><td class="pad" style="padding:16px 32px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table></td></tr>
+${stageBlock}
 ${logBlock}
 <tr><td class="pad btn" align="center" style="padding:28px 32px 32px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="#0969da" style="background:#0969da;border-radius:8px"><a href="${esc(runUrl)}" style="display:inline-block;padding:12px 22px;font:600 14px ${FONT};color:#ffffff;text-decoration:none">View the workflow run</a></td></tr></table></td></tr>
 </table></td></tr>
@@ -91,7 +113,8 @@ ${logBlock}
     `${st.tag.replace(/^\S+\s/, '')} ${headline}`, '',
     `Repository: ${repo}`, `Branch: ${branch}`, `Commit: ${short}${commitMsg ? ` ${commitMsg}` : ''}`, ...(author ? [`Author: ${author}`] : []),
     ...(appLines.length ? ['', 'Apps:', ...appLines] : []),
-    ...(failedStep && !ok ? ['', `${stopped ? 'Stopped during' : 'Failed stage'}: ${failedStep}`] : why ? ['', why] : []),
+    ...(stageLines.length ? ['', 'Stages and steps:', ...stageLines] : []),
+    ...(failedStep && !ok ? ['', `${stopped && during ? 'Stopped during' : several ? 'Failed stages' : 'Failed stage'}: ${failedStep}`] : why ? ['', why] : []),
     ...(log ? ['', `Last ${logLines} line${logLines === 1 ? '' : 's'} of output${logAttached ? ' (the full log is attached as stage.log)' : ''}:`, log] : []),
     '', `View the workflow run: ${runUrl}`, `Commit: ${commitUrl}`, '', '-- ', 'Sent by Dokstage (https://github.com/NetPyTech/dokstage).', 'To stop these emails, set the MAIL_PROVIDER variable to none.',
   ].join('\n');
@@ -149,17 +172,36 @@ export async function runNotify(env, { fetchImpl = fetch, log = console.log, req
   const dir = stateDir(env);
   const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
   const status = env.JOB_STATUS || 'failure';
-  const running = read('running-stage.txt').trim();
-  const failedStep = read('failed-step.txt').trim() || (running ? `${running} (the job was cancelled or timed out while this stage was running)` : '');
-  const fullLog = read('last-stage.log');
-  const logTail = fullLog.split('\n').slice(-60).join('\n');
+  const [running, runningId = running] = read('running-stage.txt').trim().split('\n');
+  const records = readStages(dir);
+  const failures = records.filter((r) => r.status === 'failed');
+  const interrupted = running ? `${running} (the job was cancelled or timed out while this stage was running)` : '';
+  // for a cancelled run, what was running matters most; earlier failures are marked in the stage list
+  const failedStep = (status.toLowerCase() === 'cancelled' && interrupted) || failures.map((r) => r.name).join(', ') || interrupted;
+  const tail = (log, n) => log.replace(/\s+$/, '').split('\n').slice(-n).join('\n');
+  // once a secret is known to be in the code, any other tool's output might repeat it
+  const scans = failures.filter((r) => r.name.startsWith('Secrets scan ('));
+  const shown = (scans.length ? scans : failures).map((r) => ({ name: r.name, log: withoutSource(r.log) }));
+  const omitted = shown.length < failures.length ? '\n\n[other output is not emailed because a secrets scan failed; open the run]' : '';
+  const logTail = (shown.length === 1 ? tail(shown[0].log, 60) : shown.map((r) => `== ${r.name} ==\n${tail(r.log, 40)}`).join('\n\n')) + omitted;
+  // each failure gets its share of the attachment, so one noisy stage cannot push out the others
+  const share = Math.floor(5_000_000 / (shown.length || 1));
+  const fullLog = shown.map((r) => (r.log.length > share ? `== ${r.name}: earlier output cut ==\n${r.log.slice(-share)}` : r.log)).join('\n') + omitted;
+  // list every planned stage and step; nothing is listed when the job died before the first one
+  let steps = [];
+  try {
+    steps = loadSteps(join(env.GITHUB_WORKSPACE || '.', '.dokstage/steps'));
+  } catch {
+    // a broken step file is already reported by the config check
+  }
+  const stages = records.length || running ? pipelinePlan(steps).map((p) => ({ name: p.name, status: runningId === p.id ? 'cancelled' : records.find((r) => r.id === p.id)?.status ?? 'not run' })) : [];
   const repo = env.GITHUB_REPOSITORY || 'unknown/repo';
   const failed = status.toLowerCase() !== 'success';
   const attachments = failed && fullLog ? [{ filename: 'stage.log', content: Buffer.from(fullLog).toString('base64') }] : undefined;
   const { subject, html, text } = buildEmail({
-    status, failedStep, repo, branch: env.GITHUB_REF_NAME || '', sha: env.GITHUB_SHA || '',
+    status, failedStep, during: !!interrupted, repo, branch: env.GITHUB_REF_NAME || '', sha: env.GITHUB_SHA || '',
     runUrl: `https://github.com/${repo}/actions/runs/${env.GITHUB_RUN_ID || ''}`,
-    commitMsg: (env.COMMIT_MESSAGE || '').split('\n')[0], author: env.COMMIT_AUTHOR || '', logTail, logAttached: !!attachments, apps: readResults(dir),
+    commitMsg: (env.COMMIT_MESSAGE || '').split('\n')[0], author: env.COMMIT_AUTHOR || '', logTail, logAttached: !!attachments, apps: readResults(dir), stages,
   });
   try {
     if (mail.provider === 'resend') await sendEmail({ apiKey: env.RESEND_API_KEY, from: mail.from, to: mail.to, subject, html, text, attachments, fetchImpl, requestTimeoutMs });

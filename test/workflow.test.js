@@ -53,7 +53,7 @@ test('no run: body interpolates ${{ ... }} expressions (values go through env:)'
 
 test('workflow contains every stage name from the spec', () => {
   for (const s of ['Semgrep report', 'Config check', 'Secrets scan', 'Dependency scan', 'SAST (Semgrep)', 'Docker/IaC scan', 'Workflow security',
-    'Lint, typecheck and build', 'Steps: test', 'Steps: pre-deploy', 'Dokploy deploy', 'Health check', 'Steps: post-deploy', 'Notify']) {
+    'Lint, typecheck and build', 'Steps after all checks', 'Dokploy deploy', 'Health check', 'Steps after health check', 'Notify']) {
     assert.ok(wf.includes(s), s);
   }
 });
@@ -73,10 +73,9 @@ test('runner label comes from vars.STAGING_RUNNER with an ubuntu-latest default'
   assert.match(wf, /runs-on:\s*\$\{\{ vars\.STAGING_RUNNER \|\| 'ubuntu-latest' \}\}/);
 });
 
-test('soft scanners use --soft; secrets and workflow scans do not', () => {
+test('scanners are marked --scan, so a crashed tool is not mistaken for findings', () => {
   const line = (name) => wf.split('\n').find((l) => l.includes(`stage.mjs "${name}`));
-  for (const n of ['Dependency scan', 'SAST (Semgrep)', 'Docker/IaC scan']) assert.match(line(n), /--soft/, n);
-  for (const n of ['Secrets scan (Gitleaks)', 'Secrets scan (TruffleHog)', 'Workflow security']) assert.doesNotMatch(line(n), /--soft/, n);
+  for (const n of ['Dependency scan', 'SAST (Semgrep)', 'Docker/IaC scan']) assert.match(line(n), /--scan/, n);
 });
 
 test('lint-build.sh is valid bash', async () => {
@@ -99,7 +98,7 @@ test('checkout does not persist credentials (zizmor artipacked)', () => {
 
 test('each toJSON(secrets) is an explicit, documented zizmor exception', () => {
   const lines = wf.split('\n').filter((l) => l.includes('toJSON(secrets)'));
-  assert.equal(lines.length, 3);
+  assert.equal(lines.length, 7);
   for (const l of lines) assert.match(l, /# zizmor: ignore\[overprovisioned-secrets\]/);
 });
 
@@ -114,17 +113,15 @@ test('Gitleaks uses the merged config (repo allowlist + dokstage credential rule
 test('Semgrep also reports WARNING/INFO findings in a separate non-blocking stage, before the ERROR gate', () => {
   const report = wf.split('\n').find((l) => l.includes('stage.mjs "Semgrep report'));
   assert.ok(report, 'report stage missing');
-  assert.match(report, /--soft/);
+  assert.match(report, /--scan/);
   assert.match(report, /--severity=WARNING/);
   assert.match(report, /--severity=INFO/);
   assert.doesNotMatch(report, /--error/);
   assert.ok(wf.indexOf('Semgrep report') < wf.indexOf('stage.mjs "SAST (Semgrep)"'));
 });
 
-test('both jobs have a timeout, and the config check step passes SCAN_MODE to the checker', () => {
+test('both jobs have a timeout', () => {
   assert.match(wf.slice(wf.indexOf('\n  gate:'), wf.indexOf('\n  staging:')), /timeout-minutes:\s*\d+/);
-  const check = wf.slice(wf.indexOf('name: Config check'), wf.indexOf('name: Secrets scan (Gitleaks)'));
-  assert.match(check, /SCAN_MODE: \$\{\{ vars\.SCAN_MODE \}\}/);
 });
 
 test('TruffleHog output is stripped of the raw secret it prints for verified hits', () => {
@@ -156,7 +153,7 @@ test('both jobs have a timeout; runBodies sees folded (>) blocks; the config-che
   assert.match(wf.slice(wf.indexOf('\n  staging:')), /timeout-minutes:\s*\d+/);
   assert.match(wf.slice(wf.indexOf('\n  gate:'), wf.indexOf('\n  staging:')), /timeout-minutes:\s*\d+/);
   const check = wf.slice(wf.indexOf('name: Config check'), wf.indexOf('name: Secrets scan (Gitleaks)'));
-  for (const n of ['STAGING_BRANCH', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'HEALTH_URL', 'SCAN_MODE']) assert.ok(check.includes(n), n);
+  for (const n of ['STAGING_BRANCH', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'HEALTH_URL']) assert.ok(check.includes(n), n);
   assert.deepEqual(runBodies('steps:\n  - run: >\n      echo ${{ github.event.head_commit.message }}\n').filter((b) => b.includes('${{')).length, 1);
 });
 

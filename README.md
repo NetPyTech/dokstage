@@ -62,7 +62,7 @@ Dokploy can deploy a branch on every push (its **Auto Deploy** setting), but tha
 
 | | Dokploy Auto Deploy alone | With Dokstage |
 |---|---|---|
-| **When it deploys** | On every push, immediately | After the blocking checks pass: secrets, workflow files, build and your tests. The other scanners report until you set `SCAN_MODE=block` |
+| **When it deploys** | On every push, immediately | Only after every check passes: the scanners, lint and build, and your tests |
 | **Checks before the deploy** | None | Secrets, dependencies, code, Docker and infrastructure files, workflow files |
 | **Result of the deploy** | Shown in the Dokploy dashboard | The run waits for Dokploy to finish, fails if the deploy fails, then checks your URL |
 
@@ -70,8 +70,8 @@ What you get:
 
 - **Six scanners**, pinned and run for you: Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy and zizmor.
 - **A verified deploy:** it triggers Dokploy through its API and waits until the deployment is `done` or `error`. One app, or [several from one repo](Docs/SETUP.md#several-applications-in-one-repo).
-- **A health check** of your staging URL, and an **email report** (through Resend, Gmail or any SMTP server) with the failed stage and the log.
-- **Optional steps** for tests, database migrations and seeding, added with `dokstage add`.
+- **A health check** of your staging URL, and an **email report** (through Resend, Gmail or any SMTP server) with the result of every stage and the errors.
+- **Your own steps** for tests, database migrations and seeding, added with `dokstage add` and placed where you want them.
 - **GitHub-hosted or your own runner**, including several repositories on one VM.
 - **No secrets in files:** keys are saved as GitHub secrets. No runtime dependencies, MIT licence.
 
@@ -124,7 +124,7 @@ npm link
 
 All of them give the same commands, so pick one. Check it with `dokstage --version`.
 
-**You should see:** a version number such as `0.2.0`. The rest of this page writes `dokstage ...`.
+**You should see:** a version number such as `0.3.0`. The rest of this page writes `dokstage ...`.
 
 ## Step 2: Install the GitHub CLI and log in
 
@@ -159,16 +159,40 @@ dokstage init
 
 | Question | Answer |
 |---|---|
-| Dokploy URL | The address you open Dokploy at, for example `https://dokploy.example.com` |
+| Dokploy URL | The address you open Dokploy at, **with its port if it has one**: `https://dokploy.example.com`, or `http://<server-ip>:3000` if you reach it by IP (without `:3000` you get `404`) |
 | Dokploy API key | In Dokploy: **Settings → Profile → API/CLI** → create a key (typing is hidden) |
-| Dokploy project name, application name | Exactly as shown in Dokploy. For [several apps in one repo](Docs/SETUP.md#several-applications-in-one-repo), list the names with commas |
-| Staging health URL | Any URL of your staging app that answers with a 2xx status; the home page is fine |
+| Dokploy project name, application name | Exactly as shown in Dokploy. For [several apps](#several-applications-frontend-backend-and-more), list the names with commas |
+| Staging health URL | Asked only for one app. A URL of your staging app that answers with a 2xx status. A home page is fine; an API often answers `404` at `/`, so use a route that works |
 | Staging branch | The branch that deploys (default `staging`) |
-| Runner label | Press Enter: `ubuntu-latest` = GitHub-hosted. See Step 4 for your own VM |
-| Scan mode | Press Enter: `warn` (scanners report but do not block) |
+| Runner label | The runner's **label, not its name**. Press Enter for `ubuntu-latest` (GitHub-hosted). For your own VM, type what you gave to `--labels`, for example `staging` (see [Name or label?](Docs/RUNNER.md#runner-name-or-label)) |
 | Email service | `resend`, `gmail`, `smtp` or `none`. Leave blank to skip email (or to keep what you set before). Dokstage then asks only what that service needs: see [Email reports](#email-reports) |
 
 Want to look first without changing anything? Run `dokstage init --dry-run`.
+
+### Several applications (frontend, backend and more)
+
+One repository can deploy several Dokploy applications of **one project**. Run `dokstage init` once and give all their names, separated by commas:
+
+```
+Dokploy project name: stage
+Dokploy application name (several in one repo: comma separated): backend, frontend
+```
+
+`init` then asks two things for each application:
+
+```
+backend: folder in this repo (. = the whole repo): backend
+backend: health URL to check after deploy (or "none"): https://api.staging.example.com/health
+```
+
+- **Folder** is where that app's code is in your repository (`backend`, `apps/web`), not its Dokploy name.
+- **Health URL** must answer 2xx. Type `none` for a background service.
+- Turn **Auto Deploy off for every one** of them in Dokploy.
+- Apps deploy one at a time **in the order you typed**, so put the backend first. A failed deploy stops the rest.
+
+**Add or remove an application later:** run `dokstage init` again with the full list of names. Your saved names, folders and health URLs are offered as defaults. If Dokstage was set up here by an older version, run `dokstage upgrade` first. Then commit and push.
+
+Setup without questions, and the limits: [Docs/SETUP.md](Docs/SETUP.md#several-applications-in-one-repo).
 
 `init` finds your Dokploy application, writes `.github/workflows/dokstage-staging.yml` and a `.dokstage/` folder into your project, and saves the secrets and settings in GitHub.
 
@@ -202,7 +226,7 @@ If one application name exists in two Dokploy environments (for example `product
 
 **You should see:** lines starting with `wrote`, then `set GitHub secrets and variables on <owner>/<repo>`.
 
-**More detail:** every `init` flag is in [Docs/SETUP.md](Docs/SETUP.md#commands-you-will-use), every secret and variable it saves is in [Docs/SETUP.md](Docs/SETUP.md#secrets-and-variables), and fixes for common problems are in [Docs/SETUP.md](Docs/SETUP.md#troubleshooting).
+**More detail:** every `init` flag is in [Docs/SETUP.md](Docs/SETUP.md#commands-you-will-use), every secret and variable it saves is in [Docs/SETUP.md](Docs/SETUP.md#secrets-and-variables), and fixes for common problems are in [Docs/TROUBLESHOOTING.md](Docs/TROUBLESHOOTING.md).
 
 ## Step 4: Choose where it runs
 
@@ -263,7 +287,7 @@ sudo ./svc.sh status
 ```
 **You should see:** `active (running)`.
 
-**7. Tell Dokstage to use it.** The label is `staging` (the value you gave to `--labels`). It is **not the runner name** (`<my-app>-runner`). Run this back **on your own computer, inside your project folder**, not in the runner folder (that folder is not a git repository, so `gh` could not tell which repository you mean):
+**7. Tell Dokstage to use it.** Give it the runner's **label** (`staging`, what you passed to `--labels`), **not the runner name** (`<my-app>-runner`, what the Runners page lists). [Name or label?](Docs/RUNNER.md#runner-name-or-label) Run this **on your own computer, inside your project folder** (the runner folder is not a git repository):
 ```bash
 gh variable set STAGING_RUNNER --body staging
 ```
@@ -319,7 +343,8 @@ dokstage doctor
 | If you see | Do this |
 |---|---|
 | `FAIL secret ...` or `FAIL variable ...` | Run `dokstage init` again. |
-| `FAIL runner "staging"` | No online runner has that label. Check Step 4. |
+| `FAIL runner "staging" - no online runner...` | Check Step 4. |
+| `FAIL runner ... listing runners failed` | You are not a repository admin, so GitHub hides the runners. Use `dokstage doctor --skip-runner-check`. |
 | `FAIL git submodule entries` | A folder with its own `.git` was added by mistake. Run the `git rm --cached` command it prints. |
 | `skip Dokploy check` | Normal. Doctor can only reach Dokploy if `DOKPLOY_URL` and `DOKPLOY_API_KEY` are set in your shell (it cannot read the stored secrets back). |
 | `skip docker` | Normal, and only shown when you use your own runner. To check Docker, run `sudo -iu github-runner docker info` on the runner VM: it succeeds only if the runner user can use Docker. |
@@ -341,48 +366,111 @@ Then open your repository's **Actions** tab and click the newest **Dokstage pipe
 
 **You should see:** a green run. The stages run in this order: config check, secret scan, dependency scan, code scan, Docker and infrastructure scan, workflow security, lint and build, your tests, your migrations, deploy to Dokploy (and wait until it finishes), health check, email. Your app in Dokploy now runs the new commit.
 
-If it is red, open the red stage and read the log:
+Every check runs even when one fails, so a red run shows all the problems at once, and nothing is deployed. Open the red stages (or read the email). Common causes are below; all of them are in [Docs/TROUBLESHOOTING.md](Docs/TROUBLESHOOTING.md):
 
 - **The job never starts ("Waiting for a runner")** → the label is wrong. It must be a runner **label**, not its name. See Step 4.
 - **The secret scan fails on old commits** → Gitleaks reads your whole git history. Rotate any key that was ever committed. Then fix the history, or allow those specific old commits (see [Docs/PIPELINE.md](Docs/PIPELINE.md)). New secrets are still caught.
-- **Dependency scan stops the run** → keep the default `SCAN_MODE=warn` at first (it reports but does not block). See "What next".
+- **A scanner stops the deploy** → every finding blocks. Fix it, or list it in that scanner's ignore file ([Docs/SETUP.md](Docs/SETUP.md#scanners-what-blocks-a-deploy)).
 
 ## Step 7: Add tests and migrations (optional)
 
-They are not in the default pipeline. Each one is a small file that the pipeline runs for you:
+They are not in the default pipeline. Each one is a small file in `.dokstage/steps/` that the pipeline runs for you. This step covers adding, editing, moving and deleting steps, and their secrets. Run the commands in your project folder.
+
+### Add a step
 
 ```bash
-dokstage add test       # runs before the deploy
-dokstage add migrate    # runs just before the deploy
-dokstage add seed       # runs after the health check
+dokstage add test                                     # runs with the other checks
+dokstage add migrate                                  # runs only when every check passed, before the deploy
+dokstage add seed                                     # runs after the health check
+dokstage add migrate-worker --after=migrate           # a second backend: right after another step
 ```
 
-Open the new file in `.dokstage/steps/`, write your commands under `run:`, then:
+`add` asks where the step should run; press Enter for the places above.
+
+### Write or edit its commands
+
+Open `.dokstage/steps/<name>.yml`:
+
+```yaml
+name: Migrate the API database       # the label in the log and the email
+phase: pre-deploy                    # set by add and move
+after: checks                        # set by add and move
+secrets: [STAGING_DATABASE_URL]      # the secrets this step receives
+run: |                               # the commands, from the repository root
+  cd api
+  npm ci
+  DATABASE_URL="$STAGING_DATABASE_URL" npx prisma migrate deploy
+```
+
+A new file contains only comments, so `dokstage steps`, `doctor` and the pipeline report `run is empty` until you write your commands. That is on purpose: an unfinished step must never look like a passing one.
+
+### Secrets and environment variables
 
 ```bash
-dokstage steps          # shows the order they run in
-git add .dokstage
-git commit -m "Add test step"
+gh secret set STAGING_DATABASE_URL       # asks for the value. A new name adds it; an existing name changes it
+gh secret list                           # names only; values cannot be read back
+gh secret delete STAGING_DATABASE_URL
+```
+
+Or on GitHub: **Settings → Secrets and variables → Actions**. Use repository secrets, not environment secrets.
+
+- A step only receives the secrets listed in its `secrets:` line, so list each new one there.
+- Before deleting a secret, take it out of every `secrets:` line, or that step fails with `missing secret(s)`.
+- A new value is used from the next run, with nothing to commit.
+- A `migrate` file expects `STAGING_DATABASE_URL`, and the runner must be able to reach the database.
+- Variables your **running app** reads are not GitHub secrets. Add, edit or remove them in Dokploy, in the application's **Environment** tab, then redeploy.
+
+### Change where a step runs
+
+```bash
+dokstage move migrate                    # shows the list and asks
+dokstage move migrate --after=checks     # no question (write it with the =)
+```
+
+| `--after=` | The step runs |
+|---|---|
+| `config-check` | after the config check |
+| `secrets-scan` | after the secrets scans |
+| `security-scans` | after the other scans |
+| `lint-build` | after lint and build |
+| `checks` | only if every check passed, before the deploy |
+| `deploy` | after the deploy, before the health check |
+| `health-check` | after the health check |
+| another step's name | right after that step |
+
+The first four are checks: a step there runs even when something else failed. Keep migrations at `checks`.
+
+### Delete or rename a step
+
+```bash
+rm .dokstage/steps/migrate-worker.yml
+```
+
+If another step runs after the one you delete, first give that step a new place (`dokstage move <other>`). If the file is already gone, edit the other step's `after:` line by hand. Otherwise `steps` and the pipeline stop with `unknown position`. To rename a step, rename its file and change any `after:` that uses the old name.
+
+### Check and push
+
+```bash
+dokstage steps                            # shows the whole pipeline with your steps in place
+git add -A .dokstage                      # -A also records deleted files
+git commit -m "Update pipeline steps"
 git push origin staging
 ```
 
-**Two things to know:**
-- A new step file contains only comments, so `dokstage steps`, `doctor` and the pipeline report `run is empty` until you write your commands. That is on purpose: an unfinished step must never look like a passing one.
-- The `migrate` file expects a repository secret named `STAGING_DATABASE_URL`. Add it under **Settings → Secrets and variables → Actions**, or change the `secrets:` line in the file to the name you use. The runner must be able to reach that database.
-
-**You should see:** your step listed by `steps`, and in the next run under "Steps: test". The file format is in [Docs/STEPS.md](Docs/STEPS.md).
+**You should see:** your steps listed by `steps`, and in the next run each has its own line in the email. If `add` or `move` says the installed pipeline is older, run `dokstage upgrade` first. More examples and the file format: [Docs/STEPS.md](Docs/STEPS.md).
 
 ## What next
 
-- **Make scanners block.** Start with `SCAN_MODE=warn`. When you have fixed or allowed what they found, run `gh variable set SCAN_MODE --body block`. Secret and workflow-security findings always block.
-- **Update later.** `npm install -g dokstage@latest`, then `dokstage upgrade`, read the changes, commit. Your own step files are never touched.
-- **A key leaked?** Rotate it in Dokploy, then save the new key with `gh secret set DOKPLOY_API_KEY`. (Running `dokstage init` again also works, but it only pre-fills the GitHub variables: branch, runner, health URL and scan mode. You enter the Dokploy values again, or export them first.)
+- **Migrations in the app itself?** If your container already migrates when it starts, you do not need a `migrate` step.
+- **Update later.** `npm install -g dokstage@latest`, then `dokstage upgrade`, read the changes, commit. Your own step files are never touched. Coming from 0.2? Read [Docs/UPGRADING.md](Docs/UPGRADING.md) first.
+- **A key leaked?** Rotate it in Dokploy, then save the new key with `gh secret set DOKPLOY_API_KEY`. (Running `dokstage init` again also works, but it only pre-fills the GitHub variables: branch, runner and health URL. You enter the Dokploy values again, or export them first.)
 - **More detail:** the pages below.
 
 | Page | What is in it |
 |---|---|
 | [Docs/RUNNER.md](Docs/RUNNER.md) | Runners in depth: several repositories on one VM, organization runners, upkeep, removal, problems |
-| [Docs/SETUP.md](Docs/SETUP.md) | Reference: every secret and variable, scanners, troubleshooting |
+| [Docs/SETUP.md](Docs/SETUP.md) | Reference: every secret and variable, scanners |
+| [Docs/TROUBLESHOOTING.md](Docs/TROUBLESHOOTING.md) | Something failed: symptoms and fixes |
 | [Docs/PIPELINE.md](Docs/PIPELINE.md) | What each stage does, and how the deploy wait works |
 | [Docs/STEPS.md](Docs/STEPS.md) | Tests, migrations and custom steps |
 | [Docs/EMAIL.md](Docs/EMAIL.md) | Email reports: Resend, Gmail or any SMTP server |
@@ -398,8 +486,9 @@ git push origin staging
 |---|---|
 | `dokstage init` | Write the workflow and `.dokstage/`, set GitHub secrets and variables |
 | `dokstage doctor` | Check secrets, variables, Dokploy access, the runner and your step files |
-| `dokstage add <name>` | Create a step file (`test`, `e2e`, `migrate`, `seed`, `smoke`, or any name) |
-| `dokstage steps` | List step files in the order they run |
+| `dokstage add <name>` | Create a step file (`test`, `e2e`, `migrate`, `seed`, `smoke`, or any name) and choose where it runs |
+| `dokstage move <name>` | Change where a step runs |
+| `dokstage steps` | Show the whole pipeline with your steps in place |
 | `dokstage upgrade` | Refresh the generated files |
 | `dokstage dokploy apps` | List your Dokploy applications with their IDs (also `find <text>` and `id <project> <app>`) |
 
@@ -420,7 +509,6 @@ Saved by `init`. You can also edit them under **Settings → Secrets and variabl
 | `STAGING_BRANCH` | variable | the branch that deploys (default `staging`) |
 | `STAGING_RUNNER` | variable | runner **label**; if unset: `ubuntu-latest` |
 | `HEALTH_URL` | variable | URL checked after the deploy |
-| `SCAN_MODE` | variable | `warn` (default) or `block` |
 | `DEPLOY_TIMEOUT_MINUTES` | variable | optional; how long to wait for Dokploy to finish (default 15) |
 
 ## How it works
@@ -430,7 +518,7 @@ Saved by `init`. You can also edit them under **Settings → Secrets and variabl
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/pipeline-flow-dark.svg">
-    <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/pipeline-flow.svg" alt="Dokstage pipeline: a push or merge to the staging branch passes a gate (any other branch stops there: no scan, no deploy) and a config check, then six scanners in order (Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor), then lint and build with your optional tests and migrations, then deploy to Dokploy, wait until done, health check, your optional post-deploy steps and an email report. A failed stage stops the run." width="100%">
+    <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/pipeline-flow.svg" alt="Dokstage pipeline: a push or merge to the staging branch passes a gate (any other branch stops there: no scan, no deploy) and a config check, then six scanners in order (Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor), then lint and build with your optional tests and migrations, then deploy to Dokploy, wait until done, health check, your optional post-deploy steps and an email report. Every check runs; the deploy happens only if all passed." width="100%">
   </picture>
 </p>
 
@@ -464,7 +552,7 @@ Run `dokstage init` in your repository. It writes a workflow that triggers the D
 <details>
 <summary><strong>How do I stop Dokploy deploying before my tests pass?</strong></summary>
 
-Turn **Auto Deploy** off for the application in Dokploy. Dokstage then deploys after the blocking checks (secrets, workflow files, build and your test steps) succeed; the dependency, code and Docker scanners only report until you set `SCAN_MODE=block`. See [What you need](#what-you-need).
+Turn **Auto Deploy** off for the application in Dokploy. Dokstage then deploys only when every check (scanners, lint and build, your test steps) has passed. See [What you need](#what-you-need).
 
 </details>
 
@@ -566,7 +654,6 @@ gh secret delete RESEND_FROM_EMAIL
 gh variable delete STAGING_BRANCH
 gh variable delete STAGING_RUNNER
 gh variable delete HEALTH_URL; gh variable delete DOKPLOY_APPS
-gh variable delete SCAN_MODE
 gh variable delete MAIL_PROVIDER
 gh variable delete SMTP_HOST
 gh variable delete SMTP_PORT

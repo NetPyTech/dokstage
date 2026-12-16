@@ -75,8 +75,8 @@ test('docs state what the scanners really do, as verified against a live pipelin
   assert.match(pipeline, /ERROR severity/i);
   assert.match(pipeline, /\.gitleaks\.toml/);
   assert.match(pipeline, /commits\s*=/);
-  assert.match(read('Docs/SETUP.md'), /\.gitmodules/);
-  assert.match(read('Docs/SETUP.md'), /gitlink/i);
+  assert.match(read('Docs/TROUBLESHOOTING.md'), /\.gitmodules/);
+  assert.match(read('Docs/TROUBLESHOOTING.md'), /gitlink/i);
 });
 
 test('docs describe the new runtime files, the Gitleaks rule, the Semgrep report stage and the new checks', () => {
@@ -84,7 +84,7 @@ test('docs describe the new runtime files, the Gitleaks rule, the Semgrep report
   const code = read('Docs/CODEBASE.md');
   for (const n of ['gitleaks-config.mjs', 'state-dir.mjs', 'src/lib/git.js']) assert.ok(code.includes(n), n);
   const pipe = read('Docs/PIPELINE.md');
-  for (const n of ['Semgrep report', 'dokstage-credential-assignment', 'redact', 'SCAN_MODE must be']) assert.ok(pipe.toLowerCase().includes(n.toLowerCase()), n);
+  for (const n of ['Semgrep report', 'dokstage-credential-assignment', 'redact', 'every problem']) assert.ok(pipe.toLowerCase().includes(n.toLowerCase()), n);
   const setup = read('Docs/SETUP.md');
   for (const n of ['repository root', 'org-level', '--on-runner']) assert.ok(setup.includes(n), n);
   assert.ok(read('Docs/ARCHITECTURE.md').toLowerCase().includes('redact'));
