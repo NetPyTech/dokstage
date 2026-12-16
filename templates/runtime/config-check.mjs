@@ -18,13 +18,24 @@ export function checkConfig(env) {
   };
   need('STAGING_BRANCH', 'repository variable; the branch that deploys to staging');
   const multi = !!String(env.DOKPLOY_APPS ?? '').trim();
+  let count = 1;
   if (multi) {
     try {
-      parseApps(env);
+      count = parseApps(env).length;
     } catch (e) {
       errors.push(e.message);
     }
   } else need('HEALTH_URL', 'repository variable; URL probed after deploy');
+  // apps deploy one after another, each with its own DEPLOY_TIMEOUT_MINUTES
+  const minutes = env.DEPLOY_TIMEOUT_MINUTES ? Number(env.DEPLOY_TIMEOUT_MINUTES) : 15;
+  // same rule as wait-deploy, caught here before the scans and any `after: checks` step run
+  if (env.DEPLOY_TIMEOUT_MINUTES && !(Number.isFinite(minutes) && minutes > 0)) errors.push(`DEPLOY_TIMEOUT_MINUTES must be a positive number of minutes (got "${env.DEPLOY_TIMEOUT_MINUTES}")`);
+  const total = count * minutes;
+  if (Number.isFinite(minutes) && minutes > 0 && total >= 45) {
+    warnings.push(count > 1
+      ? `${count} apps deploy one after another with DEPLOY_TIMEOUT_MINUTES=${minutes} each, so the deploys alone could take up to ${total} minutes and the whole job is stopped after 60; set DEPLOY_TIMEOUT_MINUTES lower or split the apps`
+      : `DEPLOY_TIMEOUT_MINUTES=${minutes}, so the deploy alone could take up to ${total} minutes and the whole job is stopped after 60; set DEPLOY_TIMEOUT_MINUTES lower`);
+  }
   need('DOKPLOY_URL', 'repository secret; your Dokploy base URL');
   need('DOKPLOY_API_KEY', 'repository secret; Dokploy > Settings > Profile > API/CLI');
   if (!multi) need('DOKPLOY_APPLICATION_ID', 'repository secret; run: npx dokstage dokploy id <project> <app>');

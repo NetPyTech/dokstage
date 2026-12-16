@@ -54,6 +54,7 @@ jobs:
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           DOKPLOY_APPLICATION_ID: ${{ secrets.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
+          DEPLOY_TIMEOUT_MINUTES: ${{ vars.DEPLOY_TIMEOUT_MINUTES }}
         run: |
           node .dokstage/stage.mjs "Config check" -- node .dokstage/config-check.mjs
 
@@ -68,14 +69,14 @@ jobs:
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
           node .dokstage/stage.mjs "Secrets scan (Gitleaks)" -- node .dokstage/gitleaks-config.mjs
-          node .dokstage/stage.mjs "Secrets scan (Gitleaks)" -- docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/dokstage/gitleaks.toml:/dokstage/gitleaks.toml:ro" -w /repo {{image:gitleaks}} git -v --redact --no-banner --config /dokstage/gitleaks.toml /repo
+          node .dokstage/stage.mjs "Secrets scan (Gitleaks)" --scan --findings-exit=3 -- docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/dokstage/gitleaks.toml:/dokstage/gitleaks.toml:ro" -w /repo {{image:gitleaks}} git -v --redact --no-banner --exit-code 3 --config /dokstage/gitleaks.toml /repo
 
       - name: Secrets scan (TruffleHog)
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
           EXCLUDE=""
           if [ -f .trufflehogignore ]; then EXCLUDE="--exclude-paths=/pwd/.trufflehogignore"; fi
-          node .dokstage/stage.mjs "Secrets scan (TruffleHog)" --hide='^\s*(Raw result|RawV2|Raw):' -- docker run --rm -v "$PWD:/pwd:ro" {{image:trufflehog}} filesystem /pwd $EXCLUDE --only-verified --no-update --fail
+          node .dokstage/stage.mjs "Secrets scan (TruffleHog)" --scan --findings-exit=183 --hide='^\s*(Raw result|RawV2|Raw):' -- docker run --rm -v "$PWD:/pwd:ro" {{image:trufflehog}} filesystem /pwd $EXCLUDE --only-verified --no-update --fail
 
       - name: "Steps after secrets scans"
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
@@ -107,7 +108,7 @@ jobs:
       - name: Workflow security
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "Workflow security (zizmor)" -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:zizmor}} --offline .
+          node .dokstage/stage.mjs "Workflow security (zizmor)" --scan --findings-exit=11,12,13,14 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:zizmor}} --offline .
 
       - name: "Steps after security scans"
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}

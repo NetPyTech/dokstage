@@ -1,6 +1,6 @@
 # Self-hosted GitHub Actions runner for Dokploy staging: setup guide
 
-This guide shows how to run the Dokstage pipeline on GitHub's machines or on your own VM, including how to serve several repositories from one VM.
+This guide shows how to run the Dokstage pipeline on GitHub's machines or on your own VM, including how to serve several repositories from one VM. Read it if your staging server or database is on a private network, or if you want faster builds on your own machine.
 
 A **runner** is the machine that executes your pipeline. Dokstage works with either kind:
 
@@ -11,7 +11,7 @@ This guide covers choosing, setting up one runner, **running several repositorie
 
 The short version of this guide is in [Step 4 of the README](../README.md#step-4-choose-where-it-runs); this page goes deeper.
 
-## Choose a runner
+## Choose a runner: GitHub-hosted or self-hosted
 
 | | GitHub-hosted | Self-hosted |
 |---|---|---|
@@ -65,7 +65,7 @@ cd /opt/runners/my-app
 
 ### 3. Download the runner program
 
-In GitHub open your repository, then **Settings → Actions → Runners → New self-hosted runner**, and choose **Linux**. That page shows the current download and `config` commands and a registration token. Copy the **Download** commands from it and run them inside your folder (they download a `.tar.gz` and unpack it). **Skip the first line**, `mkdir actions-runner && cd actions-runner` (the "Create a folder" step): you are already in your folder, and running it would put the runner one level deeper, where the later steps will not find it. Keep the optional "validate the hash" step. Do not copy version numbers from this guide: the runner program changes often and the page always has the current one.
+In GitHub open your repository, then **Settings → Actions → Runners → New self-hosted runner**, choose **Linux**, then the architecture that matches your VM (run `uname -m`: **x64** for `x86_64`, **ARM64** for `aarch64`). That page shows the current download and `config` commands and a registration token. Copy the **Download** commands from it and run them inside your folder (they download a `.tar.gz` and unpack it). **Skip the first line**, `mkdir actions-runner && cd actions-runner` (the "Create a folder" step): you are already in your folder, and running it would put the runner one level deeper, where the later steps will not find it. Keep the optional "validate the hash" step. Do not copy version numbers from this guide: the runner program changes often and the page always has the current one.
 
 **You should see:** the folder now contains `config.sh`, `run.sh`, `svc.sh` and a `bin` folder.
 
@@ -82,7 +82,7 @@ Still on that GitHub page, look under **Configure**. GitHub shows a ready-made `
 ```
 
 - `--name` must be a **unique name** among that repository's runners.
-- `--labels staging` adds your own label. The runner also gets the automatic labels `self-hosted`, `Linux` and `X64`.
+- `--labels staging` adds your own label. The runner also gets the automatic labels `self-hosted`, `Linux` and `X64` (`ARM64` on an ARM VM).
 - `--unattended` stops `config.sh` from asking questions: it uses the defaults (work folder `_work`) for anything you did not pass. Leave it out if you would rather be asked.
 
 **You should see:** `Runner successfully added` and `Settings saved`.
@@ -130,7 +130,7 @@ gh variable set STAGING_RUNNER --body staging
 
 Run it **on your own computer, inside your project folder**, not in the runner folder: that folder is not a git repository, so `gh` could not tell which repository you mean. (From anywhere else, add `--repo <owner>/<repo>`.)
 
-`dokstage init` checks the label against your repository's runners and refuses one that matches none, so a wrong value is caught early.
+`dokstage init` checks the label against your repository's runners (and your organization's) and refuses one that matches none, so a wrong value is caught early. If you set it up before the runner exists, see [the troubleshooting table](#troubleshooting-self-hosted-runners).
 
 ## Run several repositories on one VM
 
@@ -185,7 +185,7 @@ If your repositories live in one GitHub **organization**, there is a simpler lay
 
 Trade-off: one folder to maintain instead of many, but repositories compete for the same runner, so jobs from different repositories queue. Add a second org-level runner on the same VM (another folder) for more parallelism. Personal accounts have no organization, so use the one-runner-per-repository layout above.
 
-## Keep runners healthy
+## Keep runners healthy: status, logs, restarts and disk space
 
 | Task | How |
 |---|---|
@@ -198,32 +198,33 @@ Trade-off: one folder to maintain instead of many, but repositories compete for 
 
 ## Remove a runner
 
-From the runner's own folder:
+In **Settings → Actions → Runners**, click the runner and choose **Remove**. GitHub shows the `./config.sh remove --token ...` command with a removal token; copy it. Then, from the runner's own folder:
 
 ```bash
 sudo ./svc.sh stop
 sudo ./svc.sh uninstall
-./config.sh remove --token <TOKEN>     # a fresh token from the repository's runner page
+./config.sh remove --token <TOKEN>     # the token from the runner's Remove page
 cd .. && rm -rf my-app
 ```
 
 If the VM is already gone, open **Settings → Actions → Runners**, click the runner and choose **Remove**.
 
-## Troubleshooting
+## Troubleshooting self-hosted runners
 
 | Symptom | Cause and fix |
 |---|---|
 | The job stays on "Waiting for a runner to pick up this job" | No online runner has the label in `STAGING_RUNNER`. A runner **name** is not a label. List labels with `gh api repos/<owner>/<repo>/actions/runners --jq '.runners[] \| {name, status, labels: [.labels[].name]}'` and fix the variable, or add the label to the runner. |
-| The runner shows **Offline** | Its service is stopped or the VM cannot reach GitHub: `sudo ./svc.sh status` and `journalctl -u <service>`. |
+| The runner shows **Offline**, or `dokstage doctor` says `<name> is offline` | Its service is stopped or the VM cannot reach GitHub: `sudo ./svc.sh status` and `journalctl -u <service>`. |
 | `Http response code: NotFound` or "token" errors from `config.sh` | The registration token expired (about an hour) or belongs to a different repository. Copy a new one from the right repository's page. |
 | `A runner exists with the same name` | Names must be unique within a repository. Pick another `--name`, or add `--replace` to take over a runner you deleted. |
 | `permission denied ... docker.sock` in a scanner stage | The service user is not in the `docker` group, or the group change did not apply: `sudo usermod -aG docker github-runner`, then `sudo ./svc.sh stop && sudo ./svc.sh start`. |
 | Two runners behave strangely or one keeps going offline | They share one folder or one copied configuration. Give every runner its own folder with a fresh package and registration. |
-| `init` says `Runner label "..." matches no runner` | You probably typed the runner's name. Type a label: see [Runner name or label?](#runner-name-or-label) |
+| `init` says `Runner label "..." matches no runner` | No runner that the repository (or its organization) has registered carries that label. `init` prints the labels it found. Common causes: you typed the runner's **name** (`init` then adds `"..." is the NAME of a runner`; see [Runner name or label?](#runner-name-or-label)); a typo in the label; the runner was registered without `--labels`; the runner is not registered yet, or is registered to another repository. Fix the label, add it to the runner with the `gh api` command `init` prints, or register the runner first. To save the label before the runner exists, run `dokstage init --skip-runner-check`. |
+| `init` or `doctor` refuses a label for a larger GitHub-hosted runner | Dokstage only recognises the standard GitHub-hosted labels (`ubuntu-latest`, `ubuntu-24.04` and so on). Use `--skip-runner-check` with both commands. |
 | `init` warns `could not verify the runner label` | `gh` could not list the repository's runners (it needs admin access). `init` carries on; check by hand that the runner has that label |
-| `dokstage doctor` says the label could not be verified | Organization-level runners are only visible to organization admins. Check the label by hand on the runner page. |
+| `init` warns `no runner I can list has the label`, or `dokstage doctor` says the label could not be verified | Organization-level runners are only visible to organization admins. Check the label by hand on the runner page. |
 
-## Security notes
+## Security notes for self-hosted runners
 
 - Use self-hosted runners for **private repositories only**. On a public repository, a pull request from a fork can run its own untrusted code on your machine.
 - Dokstage's workflow runs only on `push` (and manual dispatch), never on pull requests, so pull-request code from forks is never executed by it. Do not add other workflows that run fork pull-request code on the same runner.

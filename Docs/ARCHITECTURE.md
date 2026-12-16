@@ -1,15 +1,17 @@
 # Dokstage architecture and security model
 
-This page explains how Dokstage is built and why: the CLI and the runtime, what happens on a staging push, the main design decisions, the security model and how failures behave.
+This page explains how Dokstage is built and why. It starts with the big picture, then the components, then what happens on a staging push. It ends with the design decisions, the security model and what happens when a stage fails.
+
+## How Dokstage works: the CLI and the runtime
 
 Dokstage has two halves that never run at the same time:
 
-- The **CLI** runs on a developer's machine. It detects the stack, writes files into a target repository, sets GitHub secrets and variables through `gh`, and answers Dokploy lookups.
-- The **runtime** runs inside GitHub Actions on every staging push. It is a generated workflow plus a handful of small Node scripts that the CLI copied into the target repo's `.dokstage/` folder.
+- The **CLI** (command-line tool) runs on a developer's machine. It writes files into a target repository, saves GitHub secrets and variables through the GitHub CLI (`gh`), and looks up Dokploy applications. It can also install the Dokstage agent skill for coding agents (`dokstage skill`).
+- The **runtime** runs inside GitHub Actions on every push to the staging branch. It is a generated workflow plus a handful of small Node scripts. The CLI copies these scripts into the target repository's `.dokstage/` folder. The runtime also detects the stack (npm, pnpm or yarn; Python) at run time, in `lint-build.sh`.
 
-The CLI is the installer; the runtime is the product. Once `init` has run, Dokstage itself is not needed to run the pipeline.
+The CLI is the installer; the runtime is the product. Once `init` has run, the pipeline does not need Dokstage itself.
 
-## Components
+## Components and how they connect
 
 ```mermaid
 flowchart LR
@@ -36,9 +38,14 @@ flowchart LR
   RT -- email --> RES[Resend or SMTP server]
 ```
 
+- **Templates** (`templates/`) hold the workflow, the runtime scripts, the step-file starting points and `versions.json`, the list of pinned action and image versions.
+- **The workflow** (`.github/workflows/dokstage-staging.yml`) is rendered from the template with every pin filled in.
+- **The runtime scripts** (`.dokstage/*.mjs` and `lint-build.sh`) do the real work in CI: check the settings, run each stage, deploy, probe the health URL and send the email.
+- **Step files** (`.dokstage/steps/*.yml`) are the user's own commands: tests, migrations, seeding. Dokstage never overwrites them.
+
 ### One shared Dokploy client
 
-`templates/runtime/dokploy.mjs` is the only Dokploy client. The CLI imports it for `dokploy apps|find|id` and for `init` (resolving the application ID). `init` also vendors the same file into the target repo, where `wait-deploy.mjs` uses it to deploy and poll. There is no second copy to drift.
+`templates/runtime/dokploy.mjs` is the only Dokploy client. The CLI imports it for `dokploy apps|find|id`, for `init` (to resolve the application IDs) and for `doctor` (to check Dokploy access). `init` also copies the same file into the target repository, where `wait-deploy.mjs` uses it to deploy and poll. There is no second copy that could drift.
 
 ## What happens on a staging push
 
@@ -57,7 +64,7 @@ sequenceDiagram
   loop each application (one, or the DOKPLOY_APPS list in order)
     S->>D: list deployments (remember their ids)
     S->>D: application.deploy
-    loop until a NEW deployment is done/error
+    loop until a NEW deployment is done/error/cancelled
       S->>D: deployment.all
     end
   end
@@ -65,47 +72,54 @@ sequenceDiagram
   S->>S: notify (always)
 ```
 
-Each stage (except the final Notify step) is run through `stage.mjs`, which streams output and appends a record (name, result, output) to `$RUNNER_TEMP/dokstage/stages.jsonl`. Your steps run through it too, one record each. `notify.mjs` builds the email from those records and the planned order in `steps.mjs`.
+1. The **gate** job is a tiny job on a GitHub-hosted runner. It fails if `STAGING_BRANCH` is not set, and lets the staging job run only when the pushed branch is the staging branch.
+2. The **staging** job runs the config check, then every check, then (only if all passed) the deploy and the steps around it.
+3. The **Notify** step always runs and sends the email report.
 
-## Key design decisions
+Every stage except Notify runs through `stage.mjs`. It streams the output and appends a record (name, result, output) to `$RUNNER_TEMP/dokstage/stages.jsonl`. Your steps run through it too, one record each. `notify.mjs` builds the email from those records and from the planned order in `steps.mjs`.
+
+## Key design decisions and trade-offs
 
 | Decision | Why | Cost |
 |---|---|---|
-| Write files into the repo (mode "A") rather than a central reusable workflow | Works for GitHub organizations and personal accounts alike; no cross-repo access settings | Updates need `dokstage upgrade` in each repo. A reusable-workflow mode can be added later without redoing the runtime |
-| Vendor the runtime scripts into `.dokstage/` | The runner needs no access to a private package or repo at run time | Scripts are copied into every repo and refreshed by `upgrade` |
-| Zero runtime dependencies, Node 18+ | Nothing to audit or break; works with built-in `fetch` and `node:test` | Small hand-written helpers (argument parsing, a restricted YAML parser) |
-| Everything from secrets and variables, nothing in the workflow | Safe to commit, same workflow for every repo | `init` or manual setup is required before the first run |
-| Several apps are a list in one variable (`DOKPLOY_APPS`), deployed by one job | No app names or URLs in the repo, one scan and one email, and a fixed order (backend first) | Every push redeploys all; no parallel deploys; the application IDs are not masked in logs |
-| `gate` job plus `staging` job | GitHub forbids variables in `on:`; one `if:` would skip silently when `STAGING_BRANCH` is unset | One tiny hosted-runner job per push on every branch |
-| Deploy waits for a **new** deployment id | `deployment.all` also returns old finished deployments; an old `done` must never count | One extra API call before the deploy |
-| Step files read at run time, one workflow slot per position | Adding or moving a step needs no workflow edit | Shell commands only, restricted YAML subset, all secrets present in that process |
-| Checks run with `if: !cancelled()`; migrations and deploy keep the default | One push reports every problem, and nothing changes unless all passed | A failing run takes as long as a passing one; no warn-only mode |
-| Scanners run as pinned Docker images | Same results on any runner, no install step, supply-chain pinning | Needs Docker on the runner |
-| A failed email is a warning | A notification outage must not turn a good deploy red | A broken email setup can go unnoticed; the warning is in the log |
+| Write the files into each repository, rather than use one central reusable workflow | Works for GitHub organizations and personal accounts alike; no cross-repository access settings | Each repository needs `dokstage upgrade` to get updates. A reusable-workflow mode can be added later without redoing the runtime |
+| Copy ("vendor") the runtime scripts into `.dokstage/` | The runner needs no access to a private package or repository at run time | Every repository has its own copy, refreshed by `upgrade` |
+| Zero runtime dependencies, Node 18+ | Nothing to audit or break; built-in `fetch` and `node:test` are enough | Small hand-written helpers (argument parsing, a restricted YAML parser) |
+| All settings come from secrets and variables; none are in the workflow | Safe to commit, and the same workflow fits every repository | `init` or manual setup is required before the first run |
+| Several apps are a list in one variable (`DOKPLOY_APPS`), deployed by one job | No app names or URLs in the repository, one scan and one email, and they deploy in the order you list them (so you can put the backend first) | Every push redeploys all apps; no parallel deploys; the application IDs are not masked in logs |
+| A `gate` job plus a `staging` job | GitHub does not allow variables in `on:`, and a single `if:` would skip silently when `STAGING_BRANCH` is unset | One tiny hosted-runner job per push, on every branch |
+| The deploy waits for a **new** deployment id | `deployment.all` also returns old, finished deployments; an old `done` must never count | One extra API call before the deploy |
+| Step files are read at run time, with one workflow slot per position | Adding or moving a step needs no workflow edit | Shell commands only, a restricted YAML subset, and all secrets present in the step-runner process |
+| Checks run with `if: !cancelled() && steps.config.outcome == 'success'` (they run even after another check fails, but not after a failed config check); migrations and the deploy keep the default condition | One push reports every problem, and nothing changes unless all checks passed | A failing run takes as long as a passing one; there is no warn-only mode |
+| Scanners run as pinned Docker images | Same results on any runner, no install step, supply-chain pinning | The runner needs Docker |
+| A failed email is a warning | An email outage must not turn a good deploy red | A broken email setup can go unnoticed; the warning is in the log |
 
-## Security model
+## Security model: secrets, pinning and trust
 
-**What is trusted:** the repository's own code at the staging branch, the maintainers who can change repository secrets, and the pinned scanner images.
+**What is trusted:** the repository's own code on the staging branch, the maintainers who can change repository secrets, and the pinned scanner images.
 
-**Who can reach the secrets:** the workflow file runs from the pushed branch. Anyone who can push a branch (write access) can push an edited copy of the workflow to it, and that edited copy runs with the repository's secrets, because GitHub runs the workflow file from the pushed branch. The gate protects against mistakes, not against someone with write access. Treat write access as access to repository-level secrets. For a stricter setup, protect the staging branch and use environment-scoped secrets with required reviewers.
+**Who can reach the secrets:** GitHub runs the workflow file from the pushed branch. Anyone who can push a branch (write access) can push an edited copy of the workflow, and that copy runs with the repository's secrets. The gate protects against mistakes, not against someone with write access. Treat write access as access to repository-level secrets. For a stricter setup, protect the staging branch so only trusted people can push to it. Do not move the Dokstage secrets into a GitHub environment: the staging job does not use one, so it could not read them.
 
 **What is deliberately avoided**
 
 - `pull_request_target` is never used, so code from a pull request never runs with repository secrets.
-- Third-party actions are pinned to a full commit SHA; scanner images are pinned by `sha256` digest. Tags can be rewritten; digests and SHAs cannot. (Trivy's official action was compromised through rewritten tags in March 2026, and release 0.69.4 was malicious, which is why Dokstage never uses tags and never pins 0.69.4.)
+- Every action (`actions/checkout`, `actions/setup-node`) is pinned to a full commit SHA, and every scanner image to a `sha256` digest. A SHA or digest names one exact build; a tag such as `v1` can be moved to point at different code. (Trivy's official action was compromised through rewritten tags in March 2026, and release 0.69.4 was malicious. That is why Dokstage never uses tags and never pins 0.69.4.)
 - `${{ ... }}` expressions never appear inside `run:` bodies, only in `env:`, so a branch name or commit message cannot inject shell commands.
-- Secret values go to `gh` on **stdin**, never on a command line, and are never written to files in the target repo. The CLI prompts mute input for secrets and never print an environment-supplied default.
-- The log that the notifier emails is redacted: values of the secrets handed to step files, of `DOKPLOY_URL`, and of any environment variable named like a key, token, secret or password are scrubbed from it, because GitHub's masking does not apply to text the pipeline sends itself.
-- Scanner containers mount the workspace **read-only** and never as a writer, so they cannot leave root-owned files on a persistent runner, and a scanner that fails to run (a tool failed, not a finding) fails the stage and says so.
+- Secret values go to `gh` on **stdin**, never on a command line, and are never written to files in the target repository. The CLI prompt hides what you type for the API key and email passwords or keys, and shows any default for them only as `[hidden default]`. Some values are saved as GitHub secrets but are not passwords (`DOKPLOY_URL`, `MAIL_FROM`, `MAIL_TO`, `SMTP_USER`); the prompt shows these and their defaults as usual.
+- The log that the notifier emails is redacted, because GitHub's masking (hiding secret values in the job log) does not apply to text the pipeline sends itself. Redaction is per stage. Every stage scrubs the values of its own environment variables named like `API_KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `PASSWD`, plus `DOKPLOY_URL` (8 characters or more). Only your step stages also scrub every repository secret value (6 characters or more), because only they receive them. Redaction applies to the stored and emailed log, after it is cut to 5 MB. The console log relies on GitHub's own masking.
+- Scanner containers mount the workspace **read-only**, so they cannot leave root-owned files on a persistent runner. A scanner whose tool failed to run fails the stage and says it is not a finding; every scanner is run so that its exit code tells the two apart.
 - Per-run state lives in `$RUNNER_TEMP`, not `/tmp`, so concurrent runs on a shared runner do not overwrite each other.
-- Every network call has a timeout (15 s for Dokploy, 10 s per health probe), and the deploy wait has its own configurable limit.
+- Every network call has a timeout (15 s for Dokploy, 10 s per health probe), and the deploy wait has its own limit (`DEPLOY_TIMEOUT_MINUTES`, 15 minutes by default).
 
 **Known limits**
 
-- The step-runner process receives all repository secrets (as one JSON value) and exports only the names a step declares. They are masked in logs, but they exist in that process. Treat step files as trusted code.
-- Self-hosted runners keep state between runs and put the runner user in the `docker` group, which is effectively root. Use them for private repositories only.
-- Semgrep's registry rules are not pinned, and a manual deployment finishing at the same moment can only be told apart when Dokploy reports titles (see [PIPELINE.md](PIPELINE.md#known-gaps)).
+- The step-runner process receives all repository secrets as one JSON value (`DOKSTAGE_SECRETS: ${{ toJSON(secrets) }}` in the workflow, marked as a deliberate zizmor exception) and exports to each step only the names that step declares. GitHub masks them in logs, but they exist in that process. Treat step files as trusted code.
+- Self-hosted runners keep state between runs, and the runner user must be in the `docker` group, which is effectively root. Use them for private repositories only.
+- Semgrep's registry rules (`p/default`) are not pinned, so results can change between runs.
+- If someone starts a manual deploy in Dokploy while the pipeline waits, Dokstage can tell the two apart only when Dokploy reports deployment titles; otherwise the manual one may be taken as this run's result (see [known gaps in PIPELINE.md](PIPELINE.md#known-gaps)).
 
-## Failure behaviour
+## What happens when a stage fails
 
-A failed check does not stop the other checks; it does stop migrations, the deploy and everything after them. The notify step always runs and lists every result. With several apps, a failed deploy also leaves the later apps undeployed (the email lists each one), and a broken `DOKPLOY_APPS` or step file fails the first stage before anything runs. These never fail silently: a missing secret or variable, an unset `STAGING_BRANCH`, a malformed or empty step file, a missing declared step secret, an invalid `DEPLOY_TIMEOUT_MINUTES`, a deploy that never produces a new deployment, a hung request. A failed email send does not fail the run.
+A failed check does not stop the other checks, but it does stop migrations, the deploy and everything after them. The Notify step always runs and lists every result. With several apps, a failed deploy also leaves the later apps undeployed, and the email lists each one. A broken `DOKPLOY_APPS` value or step file fails the first stage, the config check, before anything else runs.
+
+These never fail silently: a missing secret or variable, an unset `STAGING_BRANCH`, a malformed or empty step file, a missing declared step secret, an invalid `DEPLOY_TIMEOUT_MINUTES`, a deploy that never produces a new deployment, and a hung request. The staging job also has a 60-minute limit. Only a failed email send does not fail the run.

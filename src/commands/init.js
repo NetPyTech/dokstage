@@ -294,6 +294,10 @@ Not registered yet? Re-run with --skip-runner-check.
           return 1;
         }
         environment = await io.prompt(`${e.message}. Environment`, {});
+        if (!environment) {
+          io.err('No environment given. Set DOKPLOY_ENVIRONMENT to the environment you want to deploy to.\n');
+          return 1;
+        }
         asked = true;
         ids.length = 0; // apps already found must be looked up again, in this environment
         i = -1;
@@ -315,7 +319,7 @@ Not registered yet? Re-run with --skip-runner-check.
       }
     }
   } catch (e) {
-    io.err(`Could not reach Dokploy: ${e.message}\n`);
+    io.err(`Dokploy lookup failed: ${e.message}\n`);
     return 1;
   }
   const appList = multi ? JSON.stringify(apps.map((app, i) => ({ ...app, id: ids[i] }))) : '';
@@ -352,6 +356,7 @@ Not registered yet? Re-run with --skip-runner-check.
 
   if (flags['skip-github']) io.out('NOTE: --skip-github was used, so NO GitHub secrets or variables were set (they are NOT set yet). Add them under Settings -> Secrets and variables -> Actions, or run `dokstage init` again without the flag.\n');
   if (flags['skip-github'] && multi) io.out(`Set the variable DOKPLOY_APPS to:\n${appList}\n`);
+  if (flags['skip-github'] && !multi) io.out(`Set the secret DOKPLOY_APPLICATION_ID to: ${ids[0]}\n`);
   io.out(`
 next steps:
   1. self-hosted runner? follow Docs/RUNNER.md and set the STAGING_RUNNER variable to its label

@@ -39,6 +39,7 @@
     "bin",
     "src",
     "templates",
+    "skills",
     "Docs/*.md"
   ],
   "repository": {

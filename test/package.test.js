@@ -149,7 +149,7 @@ test('the published package includes the licence and README but none of the repo
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   const paths = (Array.isArray(out) ? out[0] : Object.values(out)[0]).files.map((f) => f.path);
-  for (const p of ['LICENSE', 'README.md', 'package.json']) assert.ok(paths.includes(p), p);
+  for (const p of ['LICENSE', 'README.md', 'package.json', 'skills/dokstage/SKILL.md']) assert.ok(paths.includes(p), p); // the skill: npx dokstage skill copies it
   // npm matches `files` case-insensitively, so a stale lowercase docs/ folder on a developer machine would be
   // packed too. CI publishes from a clean checkout where it does not exist; scripts/check-pack.mjs blocks a local publish.
   const { findUnwanted } = await import('../scripts/check-pack.mjs');

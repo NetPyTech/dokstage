@@ -266,12 +266,43 @@ test('config check also validates the URLs up front, before any scanner runs', (
 });
 
 test('--findings-exit: a Trivy crash (exit 1) is reported as a tool failure, its findings (exit 3) are not', async () => {
-  assert.equal(parseStageArgs(['S', '--scan', '--findings-exit=3', '--', 'x']).findingsExit, 3);
+  assert.deepEqual(parseStageArgs(['S', '--scan', '--findings-exit=3', '--', 'x']).findingsExit, [3]);
   for (const [code, crashed] of [[3, false], [1, true]]) {
     const tempDir = tmp();
     assert.equal(await runStage('trivy', 'bash', ['-c', `exit ${code}`], { tempDir, scan: true, findingsExit: 3, quiet: true }), code);
     assert.equal(/failed to run/.test(readStages(tempDir)[0].log), crashed);
   }
+});
+
+test('--findings-exit takes a list: zizmor findings (11-14) are results, its exit 1 is a tool failure', async () => {
+  assert.deepEqual(parseStageArgs(['S', '--scan', '--findings-exit=11,12,13,14', '--', 'x']).findingsExit, [11, 12, 13, 14]);
+  for (const [code, crashed] of [[11, false], [14, false], [1, true], [2, true]]) {
+    const tempDir = tmp();
+    assert.equal(await runStage('zizmor', 'bash', ['-c', `exit ${code}`], { tempDir, scan: true, findingsExit: [11, 12, 13, 14], quiet: true }), code);
+    assert.equal(/failed to run/.test(readStages(tempDir)[0].log), crashed, `exit ${code}`);
+  }
+});
+
+test('config check warns when several apps deploying one after another could outlast the 60-minute job', () => {
+  const apps = (n) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ name: `a${i}`, id: `${i}`, dir: `a${i}` })));
+  const env = { STAGING_BRANCH: 's', DOKPLOY_URL: 'https://d', DOKPLOY_API_KEY: 'k' };
+  const warn = (e) => checkConfig({ ...env, ...e }).warnings.filter((w) => /60/.test(w));
+  assert.deepEqual(warn({ DOKPLOY_APPS: apps(2) }), []);
+  assert.match(warn({ DOKPLOY_APPS: apps(3) })[0], /up to 45 minutes/);
+  assert.match(warn({ DOKPLOY_APPS: apps(2), DEPLOY_TIMEOUT_MINUTES: '30' })[0], /up to 60 minutes.*DEPLOY_TIMEOUT_MINUTES lower or split/);
+  assert.deepEqual(warn({ DOKPLOY_APPS: apps(5), DEPLOY_TIMEOUT_MINUTES: '5' }), []);
+  assert.deepEqual(checkConfig({ ...env, DOKPLOY_APPS: apps(5), DEPLOY_TIMEOUT_MINUTES: 'soon' }), { errors: ['DEPLOY_TIMEOUT_MINUTES must be a positive number of minutes (got "soon")'], warnings: [] });
+  for (const bad of ['20m', '0', '-5']) assert.match(checkConfig({ ...env, DOKPLOY_APPS: apps(1), DEPLOY_TIMEOUT_MINUTES: bad }).errors.join(), /DEPLOY_TIMEOUT_MINUTES must be a positive number/, bad);
+});
+
+test('config check warns when one app\'s DEPLOY_TIMEOUT_MINUTES could outlast the 60-minute job', () => {
+  const env = { STAGING_BRANCH: 's', DOKPLOY_URL: 'https://d', DOKPLOY_API_KEY: 'k', DOKPLOY_APPLICATION_ID: 'a', HEALTH_URL: 'https://h' };
+  const warn = (e) => checkConfig({ ...env, ...e }).warnings.filter((w) => /60/.test(w));
+  assert.deepEqual(warn({}), []);
+  assert.deepEqual(warn({ DEPLOY_TIMEOUT_MINUTES: '30' }), []);
+  const [w] = warn({ DEPLOY_TIMEOUT_MINUTES: '90' });
+  assert.match(w, /up to 90 minutes.*DEPLOY_TIMEOUT_MINUTES lower/);
+  assert.doesNotMatch(w, /one after another/);
 });
 
 test('a stage records that it is running while it runs, so a cancelled job can name it', async () => {

@@ -66,7 +66,7 @@ test('stages gate on the staging branch variable and fail loudly when it is unse
 });
 
 test('config check names each missing value', () => {
-  for (const n of ['STAGING_BRANCH', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'HEALTH_URL']) assert.ok(wf.includes(n), n);
+  for (const n of ['STAGING_BRANCH', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'HEALTH_URL', 'DEPLOY_TIMEOUT_MINUTES']) assert.ok(wf.includes(n), n);
 });
 
 test('runner label comes from vars.STAGING_RUNNER with an ubuntu-latest default', () => {
@@ -153,7 +153,7 @@ test('both jobs have a timeout; runBodies sees folded (>) blocks; the config-che
   assert.match(wf.slice(wf.indexOf('\n  staging:')), /timeout-minutes:\s*\d+/);
   assert.match(wf.slice(wf.indexOf('\n  gate:'), wf.indexOf('\n  staging:')), /timeout-minutes:\s*\d+/);
   const check = wf.slice(wf.indexOf('name: Config check'), wf.indexOf('name: Secrets scan (Gitleaks)'));
-  for (const n of ['STAGING_BRANCH', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'HEALTH_URL']) assert.ok(check.includes(n), n);
+  for (const n of ['STAGING_BRANCH', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'HEALTH_URL', 'DEPLOY_TIMEOUT_MINUTES']) assert.ok(check.includes(n), n);
   assert.deepEqual(runBodies('steps:\n  - run: >\n      echo ${{ github.event.head_commit.message }}\n').filter((b) => b.includes('${{')).length, 1);
 });
 
@@ -161,4 +161,11 @@ test('Trivy uses its own findings exit code (3) so a Trivy crash (exit 1) is a t
   const line = wf.split('\n').find((l) => l.includes('stage.mjs "Docker/IaC scan'));
   assert.match(line, /--exit-code 3/);
   assert.match(line, /--findings-exit=3/);
+});
+
+test('Gitleaks, TruffleHog and zizmor run as scans with their own findings codes, so a tool failure is not reported as findings', () => {
+  const line = (s) => wf.split('\n').find((l) => l.includes(`stage.mjs "${s}`) && l.includes('docker run'));
+  assert.match(line('Secrets scan (Gitleaks)'), /--scan --findings-exit=3 .*--exit-code 3/);
+  assert.match(line('Secrets scan (TruffleHog)'), /--scan --findings-exit=183 .*--fail/);
+  assert.match(line('Workflow security (zizmor)'), /--scan --findings-exit=11,12,13,14 /);
 });
