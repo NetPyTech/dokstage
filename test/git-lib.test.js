@@ -42,6 +42,7 @@ test('init warns (but continues) when the repo has a broken gitlink', async () =
   c.env = { DOKPLOY_URL: 'https://d', DOKPLOY_API_KEY: 'k', DOKPLOY_PROJECT: 'p', DOKPLOY_APP: 'a', HEALTH_URL: 'https://h' };
   c.deps.gh.setSecret = () => {};
   c.deps.gh.setVariable = () => {};
+  c.deps.gh.deleteVariable = () => {};
   assert.equal(await init(c), 0, o.err);
   assert.match(o.err, /git rm --cached -- dokstage/);
 });

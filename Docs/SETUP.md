@@ -12,7 +12,7 @@ Pushing to your staging branch runs: config check, secrets scan (Gitleaks and Tr
 
 | Command | Notes |
 |---|---|
-| `dokstage init` | Run it from the **repository root**: GitHub only reads workflows from the root's `.github/workflows`, so `init` refuses to run from a subfolder. Flags: `--yes` (answers from environment variables), `--dry-run`, `--force`, `--skip-github`, `--skip-runner-check`. It stops before writing anything if `gh` is missing or logged out, there is no `origin` remote, or the Dokploy application is not found. |
+| `dokstage init` | Run it from the **repository root**: GitHub only reads workflows from the root's `.github/workflows`, so `init` refuses to run from a subfolder. Flags: `--yes` (answers from environment variables), `--dry-run`, `--force`, `--skip-github`, `--skip-runner-check`. It stops before writing anything if `gh` is missing or logged out, there is no `origin` remote, or a Dokploy application is not found. |
 | `dokstage doctor` | Checks secrets, variables (including org-level ones shared with the repo), Dokploy access, the runner and step files. `--skip-runner-check` skips the runner-online check (use it for a larger GitHub-hosted runner label, which is not a self-hosted runner). `--on-runner` also checks Docker for the user running the command; because doctor can only check the machine it runs on, it must run where `gh` is logged in and your repository is cloned. To check Docker for the runner user on a bare VM, run `sudo -iu github-runner docker info` instead. |
 | `dokstage dokploy apps` / `find <text>` / `id <project> <app> [environment]` | Look up application IDs. If an app name exists in several Dokploy environments, pass the environment: Dokstage never guesses (set `DOKPLOY_ENVIRONMENT` for `init --yes`). |
 | `dokstage upgrade` | Refresh the generated files; never touches `.dokstage/steps/`. |
@@ -41,10 +41,65 @@ Set by `init` through `gh`, or by hand under **Settings → Secrets and variable
 | `STAGING_BRANCH` | variable | branch that deploys (default `staging`) |
 | `STAGING_RUNNER` | variable | runner **label**; unset means `ubuntu-latest` |
 | `HEALTH_URL` | variable | URL probed after deploy; must return 2xx |
+| `DOKPLOY_APPS` | variable | [several apps in one repo](#several-applications-in-one-repo): JSON list of `{name, id, dir, health}`, written by `init`; replaces `DOKPLOY_APPLICATION_ID` and `HEALTH_URL` |
 | `SCAN_MODE` | variable | `warn` (default) or `block` |
-| `DEPLOY_TIMEOUT_MINUTES` | variable | optional, default 15; must be a positive number; keep it well below the job's 60-minute limit |
+| `DEPLOY_TIMEOUT_MINUTES` | variable | optional, default 15; must be a positive number; keep it well below the job's 60-minute limit (with several apps it applies to each one) |
 
 The workflow runs on every push; a small `gate` job compares the full ref with `refs/heads/<STAGING_BRANCH>` (GitHub does not allow variables in the `on:` trigger). On other branches the `staging` job shows as skipped, and an unset `STAGING_BRANCH` fails the gate with a message. A missing required value fails the first stage and names it.
+
+## Several applications in one repo
+
+One repository often holds several Dokploy applications of the same project: a frontend, a backend, a microservice. Give all their names, comma separated:
+
+```
+Dokploy application name: backend, frontend, microservice
+```
+
+Each name must exist in the project you gave. Turn **Auto Deploy off for every one of them** in Dokploy, or Dokploy deploys it before the checks have run. A comma that is part of a name is written `\,`.
+
+`init` then asks two things for each application:
+
+| Question | Answer |
+|---|---|
+| Folder in this repo | Where that app's code is, for example `backend` or `apps/web`. `.` means the whole repo. The default is a folder with the app's name, if there is one |
+| Health URL | A URL that answers 2xx when the app is healthy, or `none` for a background service. A blank answer is not accepted, so a check is never skipped by accident |
+
+Without questions (`--yes`), set `APP_DIR_<NAME>` (optional) and `HEALTH_URL_<NAME>` (a URL or `none`) for every app, with the name in capitals and other characters as `_`:
+
+```bash
+export DOKPLOY_APP=backend,frontend,worker-1
+export HEALTH_URL_BACKEND=https://api.staging.example.com/health
+export HEALTH_URL_FRONTEND=https://staging.example.com/
+export HEALTH_URL_WORKER_1=none
+dokstage init --yes
+```
+
+All applications come from one Dokploy environment. If a name exists in more than one, `init` asks which environment (or reads `DOKPLOY_ENVIRONMENT`) and looks every app up in it. Names that resolve to different environments are refused.
+
+The application IDs are stored in `DOKPLOY_APPS`, a variable, so unlike `DOKPLOY_APPLICATION_ID` they are not masked in job logs. An ID cannot be used without the API key, but in a public repository anyone can read it in the logs.
+
+### What happens on each push
+
+- The scans run once, over the whole repository.
+- Lint, typecheck and build run at the root and then in each app's folder. A folder listed as a root workspace is not installed twice. A folder with nothing to check gets a warning.
+- Your [step files](STEPS.md) run from the repository root, once per push, not once per app. Use `cd backend` inside a step for one app.
+- The apps deploy **one at a time, in the order you listed them**, so put the backend first. The first failed deploy stops the rest.
+- When all have deployed, every app with a health URL is checked, including after one of them fails.
+- The email has one line per app: `deployed`, `failed`, `skipped` or `unfinished`, and `healthy` or `unhealthy`.
+
+### Limits
+
+- Every push redeploys every app, also one whose code did not change.
+- There is no rollback. Apps deployed before a failure stay deployed, and their health is not checked in that run.
+- Health checks run after all deploys, so an unhealthy app does not stop the next one from deploying.
+- `DEPLOY_TIMEOUT_MINUTES` applies to each app, and the whole job is limited to 60 minutes.
+- Only Dokploy applications, not Compose services.
+
+### Changing the list
+
+Run `dokstage init` again with the full list. It offers the saved names, folders and health URLs as defaults. To go back to one application, give one name: the list is removed and you are asked for `HEALTH_URL` again.
+
+**If Dokstage is already installed in the repo** and was set up for one app, run `dokstage upgrade` first, then `dokstage init`, then commit and push. `init` refuses to save a list while the installed pipeline is too old to read it. Moving from one app to several removes `HEALTH_URL` and `DOKPLOY_APPLICATION_ID`, so commit and push the upgraded files right away.
 
 ## Scanners and `SCAN_MODE`
 
@@ -76,6 +131,9 @@ Create a new key in Dokploy and save it with `gh secret set DOKPLOY_API_KEY`, th
 | The `gate` job fails | `STAGING_BRANCH` is unset |
 | `staging` job skipped | You pushed a branch other than `STAGING_BRANCH`; expected |
 | "Waiting for a runner to pick up this job" | No online runner has the label in `STAGING_RUNNER`. A runner name is not a label; see [RUNNER.md](RUNNER.md) |
+| `installed pipeline is older and cannot deploy several applications` | Run `dokstage upgrade`, then `dokstage init` again |
+| `give a health URL or "none"` | With several apps each needs an answer; `none` skips the check for that app |
+| Lint or build cannot find modules in an app folder | The folder is not in the root workspace and cannot install on its own: list it under `workspaces` (pnpm: `packages` in `pnpm-workspace.yaml`), or commit a lockfile in it |
 | Deploy stage times out | Raise `DEPLOY_TIMEOUT_MINUTES`; the run waits only for a deployment created after it triggered, so an old successful deploy never counts |
 | `DEPLOY_TIMEOUT_MINUTES must be a positive number` | Use minutes such as `20`, not `20m` |
 | `run is empty` or a `file:line` error | Fix the named step file; `dokstage steps` lists them |

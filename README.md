@@ -69,7 +69,7 @@ Dokploy can deploy a branch on every push (its **Auto Deploy** setting), but tha
 What you get:
 
 - **Six scanners**, pinned and run for you: Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy and zizmor.
-- **A verified deploy:** it triggers Dokploy through its API and waits until the deployment is `done` or `error`.
+- **A verified deploy:** it triggers Dokploy through its API and waits until the deployment is `done` or `error`. One app, or [several from one repo](Docs/SETUP.md#several-applications-in-one-repo).
 - **A health check** of your staging URL, and an **email report** (through Resend, Gmail or any SMTP server) with the failed stage and the log.
 - **Optional steps** for tests, database migrations and seeding, added with `dokstage add`.
 - **GitHub-hosted or your own runner**, including several repositories on one VM.
@@ -124,7 +124,7 @@ npm link
 
 All of them give the same commands, so pick one. Check it with `dokstage --version`.
 
-**You should see:** a version number such as `0.1.0`. The rest of this page writes `dokstage ...`.
+**You should see:** a version number such as `0.2.0`. The rest of this page writes `dokstage ...`.
 
 ## Step 2: Install the GitHub CLI and log in
 
@@ -161,7 +161,7 @@ dokstage init
 |---|---|
 | Dokploy URL | The address you open Dokploy at, for example `https://dokploy.example.com` |
 | Dokploy API key | In Dokploy: **Settings → Profile → API/CLI** → create a key (typing is hidden) |
-| Dokploy project name, application name | Exactly as shown in Dokploy |
+| Dokploy project name, application name | Exactly as shown in Dokploy. For [several apps in one repo](Docs/SETUP.md#several-applications-in-one-repo), list the names with commas |
 | Staging health URL | Any URL of your staging app that answers with a 2xx status; the home page is fine |
 | Staging branch | The branch that deploys (default `staging`) |
 | Runner label | Press Enter: `ubuntu-latest` = GitHub-hosted. See Step 4 for your own VM |
@@ -415,7 +415,7 @@ Saved by `init`. You can also edit them under **Settings → Secrets and variabl
 
 | Name | Kind | Meaning |
 |---|---|---|
-| `DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APPLICATION_ID` | secrets | Dokploy access and the application to deploy |
+| `DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APPLICATION_ID` | secrets | Dokploy access and the application to deploy ([several apps](Docs/SETUP.md#several-applications-in-one-repo): the `DOKPLOY_APPS` variable replaces the ID and `HEALTH_URL`) |
 | `MAIL_FROM`, `MAIL_TO`, `RESEND_API_KEY`, `SMTP_USER`, `SMTP_PASSWORD` (secrets); `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT` (variables) | secrets and variables | optional email reports: only the ones your email service needs are set (see [Email reports](#email-reports)) |
 | `STAGING_BRANCH` | variable | the branch that deploys (default `staging`) |
 | `STAGING_RUNNER` | variable | runner **label**; if unset: `ubuntu-latest` |
@@ -492,16 +492,16 @@ No. The deploy, scans and checks work for any language. The lint and build stage
 <details>
 <summary><strong>Can it deploy to production?</strong></summary>
 
-Dokstage is built for staging, and `staging` is the default branch. But it has no built-in block on other branches. It deploys the branch named in `STAGING_BRANCH` to the one Dokploy application whose ID is in `DOKPLOY_APPLICATION_ID`, and it never checks that either one is "staging". If you set `STAGING_BRANCH` to `main` and point it at a production application, it will deploy production, after the same scans and checks. Pushes to any other branch are skipped.
+Dokstage is built for staging, and `staging` is the default branch. But it has no built-in block on other branches. It deploys the branch named in `STAGING_BRANCH` to the Dokploy application whose ID is in `DOKPLOY_APPLICATION_ID` (or to those listed in `DOKPLOY_APPS`), and it never checks that either one is "staging". If you set `STAGING_BRANCH` to `main` and point it at a production application, it will deploy production, after the same scans and checks. Pushes to any other branch are skipped.
 
-To keep staging safe, use a branch that is only for staging, and make sure the application ID is your staging application (`dokstage dokploy apps` lists them).
+To keep staging safe, use a branch that is only for staging, and make sure the application ID (or every app in `DOKPLOY_APPS`) is your staging application (`dokstage dokploy apps` lists them).
 
 </details>
 
 <details>
 <summary><strong>I have no health endpoint.</strong></summary>
 
-Use any URL of your staging app that answers with a 2xx status, such as the home page. A health URL is currently required.
+Use any URL of your staging app that answers with a 2xx status, such as the home page. A health URL is required; with [several apps](Docs/SETUP.md#several-applications-in-one-repo) a background service can say `none`.
 
 </details>
 
@@ -565,7 +565,7 @@ gh secret delete RESEND_FROM_EMAIL
 
 gh variable delete STAGING_BRANCH
 gh variable delete STAGING_RUNNER
-gh variable delete HEALTH_URL
+gh variable delete HEALTH_URL; gh variable delete DOKPLOY_APPS
 gh variable delete SCAN_MODE
 gh variable delete MAIL_PROVIDER
 gh variable delete SMTP_HOST

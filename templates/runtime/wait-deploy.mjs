@@ -1,9 +1,35 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
 import { createClient, waitForDeploy } from './dokploy.mjs';
+import { parseApps, writeResults } from './apps.mjs';
+import { stateDir } from './state-dir.mjs';
 
-export async function runWaitDeploy(env, client, { log = console.log, sleep, intervalMs = 5000 } = {}) {
-  const id = env.DOKPLOY_APPLICATION_ID;
+// One app at a time in list order (so a backend can go first); the first failure leaves the rest untouched.
+export async function runWaitDeploy(env, client, opts = {}) {
+  const apps = parseApps(env);
+  if (!apps) return deployOne(env, client, env.DOKPLOY_APPLICATION_ID, opts);
+  const { log = console.log } = opts;
+  const results = apps.map(({ name }) => ({ name, deploy: 'skipped' }));
+  const save = () => writeResults(stateDir(env), results);
+  save();
+  for (const [i, app] of apps.entries()) {
+    log(`\n== ${app.name}`);
+    results[i].deploy = 'unfinished'; // what stays on record if the job is cancelled now
+    save();
+    let code = 1;
+    try {
+      code = await deployOne(env, client, app.id, opts);
+    } catch (e) {
+      log(`${app.name}: ${e.message}`);
+    }
+    results[i].deploy = code === 0 ? 'deployed' : 'failed';
+    save();
+    if (code !== 0) return code;
+  }
+  return 0;
+}
+
+async function deployOne(env, client, id, { log = console.log, sleep, intervalMs = 5000 } = {}) {
   if (!id) {
     log('Missing DOKPLOY_APPLICATION_ID');
     return 1;

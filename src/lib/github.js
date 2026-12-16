@@ -54,6 +54,10 @@ export function createGh({ exec = defaultExec } = {}) {
     setVariable(repo, name, value) {
       must(exec('gh', ['variable', 'set', name, '--repo', repo], { input: value }), `setting variable ${name}`);
     },
+    deleteVariable(repo, name) {
+      const r = exec('gh', ['variable', 'delete', name, '--repo', repo]);
+      if (r.status !== 0 && !/404|not found/i.test(r.stderr ?? '')) must(r, `deleting variable ${name}`);
+    },
     // Repo-level plus the org-level ones shared with this repo.
     listSecrets(repo) {
       const org = apiLines(`repos/${repo}/actions/organization-secrets?per_page=100`, '.secrets[].name', null);

@@ -53,6 +53,7 @@ jobs:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           DOKPLOY_APPLICATION_ID: ${{ secrets.DOKPLOY_APPLICATION_ID }}
+          DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
         run: |
           node .dokstage/stage.mjs "Config check" -- node .dokstage/config-check.mjs
 
@@ -99,6 +100,7 @@ jobs:
         env:
           OXLINT_VERSION: {{tool:oxlint}}
           RUFF_VERSION: {{tool:ruff}}
+          DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
         run: |
           node .dokstage/stage.mjs "Lint, typecheck and build" -- bash .dokstage/lint-build.sh
 
@@ -120,12 +122,14 @@ jobs:
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           DOKPLOY_APPLICATION_ID: ${{ secrets.DOKPLOY_APPLICATION_ID }}
           DEPLOY_TIMEOUT_MINUTES: ${{ vars.DEPLOY_TIMEOUT_MINUTES }}
+          DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
         run: |
           node .dokstage/stage.mjs "Dokploy deploy" -- node .dokstage/wait-deploy.mjs
 
       - name: Health check
         env:
           HEALTH_URL: ${{ vars.HEALTH_URL }}
+          DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
         run: |
           node .dokstage/stage.mjs "Health check" -- node .dokstage/health-check.mjs
 

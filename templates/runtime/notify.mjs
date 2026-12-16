@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stateDir } from './state-dir.mjs';
 import { sendSmtp, addressOf } from './smtp.mjs';
+import { readResults } from './apps.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -32,7 +33,7 @@ const stripAnsi = (s) => String(s).replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '');
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace";
 
-export function buildEmail({ status, failedStep, repo, branch, sha, runUrl, commitMsg, author, logTail, logAttached }) {
+export function buildEmail({ status, failedStep, repo, branch, sha, runUrl, commitMsg, author, logTail, logAttached, apps = [] }) {
   const key = String(status).toLowerCase();
   const st = STATES[key] ?? STATES.failure;
   const ok = st === STATES.success;
@@ -52,11 +53,13 @@ export function buildEmail({ status, failedStep, repo, branch, sha, runUrl, comm
   const row = (k, v) => `<tr><td class="k rowb" style="padding:10px 0;width:104px;font:600 13px/1.4 ${FONT};color:#6b7280;border-bottom:1px solid #e5e7eb;vertical-align:top">${k}</td><td class="v rowb tx" style="padding:10px 0;font:14px/1.5 ${FONT};color:#1f2328;border-bottom:1px solid #e5e7eb;vertical-align:top">${v}</td></tr>`;
   const code = (s) => `<span style="font-family:${MONO};font-size:13px">${esc(s)}</span>`;
   const link = (u, s) => `<a href="${esc(u)}" style="color:#0969da;text-decoration:none">${s}</a>`;
+  const appLines = apps.map((a) => `${a.name}: ${a.deploy}${a.health ? `, ${a.health}` : ''}`);
   const rows = [
     row('Repository', link(repoUrl, esc(repo))),
     row('Branch', code(branch)),
     row('Commit', `${link(commitUrl, code(short))}${commitMsg ? ` &nbsp;${esc(commitMsg)}` : ''}`),
     author ? row('Author', esc(author)) : '',
+    appLines.length ? row('Apps', appLines.map(esc).join('<br>')) : '',
   ].join('');
   const callout = ok ? '' : `<tr><td class="pad" style="padding:8px 32px 0"><div style="border-left:4px solid ${st.accent};background:${st.tint};border-radius:6px;padding:12px 16px;font:14px/1.5 ${FONT};color:#1f2328" class="callout">${failedStep ? `<strong>${stopped ? 'Stopped during' : 'Failed stage'}:</strong> ${esc(failedStep)}` : esc(why)}</div></td></tr>`;
   const logBlock = log ? `<tr><td class="pad" style="padding:20px 32px 0"><div class="mu" style="font:600 13px/1.4 ${FONT};color:#6b7280;margin-bottom:8px">Last ${logLines} line${logLines === 1 ? '' : 's'} of output${logAttached ? ' · the full log is attached as stage.log' : ''}</div><pre class="code" style="margin:0;background:#0d1117;color:#e6edf3;padding:14px 16px;border-radius:8px;font:12px/1.55 ${MONO};white-space:pre-wrap;word-break:break-word">${esc(log)}</pre></td></tr>` : '';
@@ -87,6 +90,7 @@ ${logBlock}
   const text = [
     `${st.tag.replace(/^\S+\s/, '')} ${headline}`, '',
     `Repository: ${repo}`, `Branch: ${branch}`, `Commit: ${short}${commitMsg ? ` ${commitMsg}` : ''}`, ...(author ? [`Author: ${author}`] : []),
+    ...(appLines.length ? ['', 'Apps:', ...appLines] : []),
     ...(failedStep && !ok ? ['', `${stopped ? 'Stopped during' : 'Failed stage'}: ${failedStep}`] : why ? ['', why] : []),
     ...(log ? ['', `Last ${logLines} line${logLines === 1 ? '' : 's'} of output${logAttached ? ' (the full log is attached as stage.log)' : ''}:`, log] : []),
     '', `View the workflow run: ${runUrl}`, `Commit: ${commitUrl}`, '', '-- ', 'Sent by Dokstage (https://github.com/NetPyTech/dokstage).', 'To stop these emails, set the MAIL_PROVIDER variable to none.',
@@ -155,7 +159,7 @@ export async function runNotify(env, { fetchImpl = fetch, log = console.log, req
   const { subject, html, text } = buildEmail({
     status, failedStep, repo, branch: env.GITHUB_REF_NAME || '', sha: env.GITHUB_SHA || '',
     runUrl: `https://github.com/${repo}/actions/runs/${env.GITHUB_RUN_ID || ''}`,
-    commitMsg: (env.COMMIT_MESSAGE || '').split('\n')[0], author: env.COMMIT_AUTHOR || '', logTail, logAttached: !!attachments,
+    commitMsg: (env.COMMIT_MESSAGE || '').split('\n')[0], author: env.COMMIT_AUTHOR || '', logTail, logAttached: !!attachments, apps: readResults(dir),
   });
   try {
     if (mail.provider === 'resend') await sendEmail({ apiKey: env.RESEND_API_KEY, from: mail.from, to: mail.to, subject, html, text, attachments, fetchImpl, requestTimeoutMs });

@@ -16,7 +16,7 @@ Every stage except checkout, Node setup and the final Notify step runs through `
 
 | # | Stage | What runs | Fails the run when |
 |---|---|---|---|
-| 1 | Config check | Verifies `STAGING_BRANCH`, `HEALTH_URL`, `DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APPLICATION_ID` are set | any is empty (each is named) |
+| 1 | Config check | Verifies `STAGING_BRANCH`, `HEALTH_URL`, `DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APPLICATION_ID` are set; with [several apps](SETUP.md#several-applications-in-one-repo), checks `DOKPLOY_APPS` instead of `HEALTH_URL` and the ID | any is empty or the list is broken (each is named) |
 | 2 | Secrets scan (Gitleaks) | `gitleaks git --redact --no-banner /repo`, full history | always blocks on findings |
 | 3 | Secrets scan (TruffleHog) | `trufflehog filesystem /pwd --only-verified --no-update --fail`, honouring `.trufflehogignore` | always blocks on verified secrets |
 | 4 | Dependency scan | OSV-Scanner `scan source -r /src` | `SCAN_MODE=block` and any finding |
@@ -27,8 +27,8 @@ Every stage except checkout, Node setup and the final Notify step runs through `
 | 8 | Lint, typecheck and build | `.dokstage/lint-build.sh` | any command fails |
 | 9 | Steps: test | your `phase: test` step files | a required step fails |
 | 10 | Steps: pre-deploy | your `phase: pre-deploy` step files (migrations) | a required step fails |
-| 11 | Dokploy deploy | `wait-deploy.mjs`: deploy and wait | deployment ends `error` or `cancelled`, or times out |
-| 12 | Health check | `health-check.mjs` against `HEALTH_URL` | not healthy in time |
+| 11 | Dokploy deploy | `wait-deploy.mjs`: deploy and wait, one app after another when there are several | deployment ends `error` or `cancelled`, or times out |
+| 12 | Health check | `health-check.mjs` against `HEALTH_URL`, or each app's health URL | not healthy in time |
 | 13 | Steps: post-deploy | your `phase: post-deploy` step files | a required step fails (the deploy is not undone) |
 | 14 | Notify | `notify.mjs`, runs always | never (a send error is a warning) |
 
@@ -81,6 +81,7 @@ The pipeline prints each finding (rule, file, commit) with the secret redacted, 
 
 - **Node** (`package.json` present): install with the project's package manager (`pnpm-lock.yaml` or `yarn.lock` through corepack, `package-lock.json` with `npm ci`, otherwise `npm install`); then `npm run lint` if defined, else `oxlint` at the pinned version; the project's own `node_modules/.bin/tsc --noEmit` if `tsconfig.json` exists; `npm run build` if defined. If `tsconfig.json` exists but TypeScript is not installed, the typecheck is skipped with a warning. It never runs `npx tsc`, because that could install an unrelated package.
 - **Python** (`pyproject.toml` or `requirements.txt`): a venv under `$RUNNER_TEMP`, ruff at the pinned version, `ruff check .`.
+- With several apps (`DOKPLOY_APPS`), the same checks also run inside each app's folder. A folder listed in the root's workspaces is not installed a second time: `workspaces` in `package.json` for npm and yarn, `packages` in `pnpm-workspace.yaml` for pnpm. A folder with no `package.json` or Python project file gets a warning.
 - Other stacks skip this stage. Add real checks as [steps](STEPS.md).
 
 ## Triggers and gating
@@ -99,6 +100,8 @@ The workflow runs on every push, but the `gate` job compares the full ref with `
 
 Every Dokploy request has a 15-second timeout, and redirects are not followed (the API key is never re-sent to another address): if `DOKPLOY_URL` redirects, the error tells you the address to use instead. Authentication is the `x-api-key` header. Dokploy's behaviour here follows its public API reference; the poll has not been tested against every Dokploy version.
 
+With several apps (`DOKPLOY_APPS`), these steps run for one app after another, in list order. The first failure stops the stage, and later apps are not deployed. The timeout applies to each app, within the job's 60-minute limit.
+
 ## The stage log and secrets
 
 Each stage also records that it is running (`running-stage.txt`) and clears the previous stage's log when it starts. If a job is cancelled or times out mid-stage, the email names that stage ("... while this stage was running", the job was cancelled or timed out) instead of blaming an earlier one.
@@ -107,7 +110,7 @@ Every stage's output is captured to `$RUNNER_TEMP/dokstage/last-stage.log` (capp
 
 ## Health check
 
-`health-check.mjs` requests `HEALTH_URL` up to 30 times, 2 seconds apart, each request limited to 10 seconds. Any 2xx response passes. An endpoint that answers quickly with an error is retried for about a minute; one that hangs on every attempt can take up to about six minutes before the stage fails. An unset `HEALTH_URL` fails immediately and names the variable.
+`health-check.mjs` requests `HEALTH_URL` up to 30 times, 2 seconds apart, each request limited to 10 seconds. Any 2xx response passes. An endpoint that answers quickly with an error is retried for about a minute; one that hangs on every attempt can take up to about six minutes before the stage fails. An unset `HEALTH_URL` fails immediately and names the variable. With several apps, each one's health URL is checked (all of them, even after a failure) and an app without one is skipped.
 
 ## Notification
 
@@ -148,6 +151,7 @@ Run end to end on a real repository (self-hosted and GitHub-hosted runners): the
 - GitHub masks secret values in logs, but the names of all repository secrets appear in the step-runner's `DOKSTAGE_SECRETS` environment block in the job log.
 - OSV-Scanner `block` mode fails on any finding, not only high or critical.
 - `mypy` is not run by default.
+- With several apps, there is no rollback and no deploy-only-what-changed; see [the limits](SETUP.md#limits).
 - The step jobs receive all repository secrets in one environment variable (`DOKSTAGE_SECRETS`). Linux limits one variable to 128 KiB, so an organization whose visible secrets add up to more than that will see the step stages fail to start, even with no step files.
 - Log scrubbing replaces exact secret values. A multi-line secret (such as a private key) that a tool prints re-formatted, or that is cut by the 5 MB log limit, may not match.
 - `DEPLOY_TIMEOUT_MINUTES` accepts any positive number, but the whole job is limited to 60 minutes, so keep it well below that (the scans and build run first).
