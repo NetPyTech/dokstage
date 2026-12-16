@@ -67,13 +67,13 @@ export function buildMime({ from, to, subject, html, text, attachments = [], now
   const headers = [
     `Date: ${now.toUTCString()}`,
     `From: ${fromHeader(from)}`,
-    `To: ${rcpts.join(', ')}`,
+    `To: ${rcpts.join(`,${CRLF} `)}`, // folded: many recipients on one line would pass the 998-character limit
     `Subject: ${encodeWord(clean(subject))}`,
     `Message-ID: <${randomUUID()}@${sender.split('@')[1]}>`,
     'MIME-Version: 1.0',
   ];
   const htmlPart = ['Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(html))];
-  const alt = `${boundary}-alt`;
+  const alt = `alt-${boundary}`; // RFC 2046: an inner boundary must not start with the outer one
   const textPart = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(text ?? ''))];
   // plain text first and HTML last: mail programs show the last part they understand
   const body = text ? [`Content-Type: multipart/alternative; boundary="${alt}"`, '', ...[textPart, htmlPart].flatMap((p) => [`--${alt}`, ...p]), `--${alt}--`] : htmlPart;
@@ -166,9 +166,10 @@ async function run({ host, port, user, password, from, to, subject, html, text, 
   }
   s.send(`MAIL FROM:<${sender}>`);
   await s.expect([250], 'MAIL FROM');
-  for (const r of rcpts) {
+  for (const [i, r] of rcpts.entries()) {
     s.send(`RCPT TO:<${r}>`);
-    await s.expect([250, 251], `RCPT TO ${r}`);
+    // by position, not address: MAIL_TO is a secret and GitHub masks only the whole value, not one address
+    await s.expect([250, 251], `RCPT TO (recipient ${i + 1})`);
   }
   s.send('DATA');
   await s.expect([354], 'DATA');

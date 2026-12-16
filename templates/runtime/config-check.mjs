@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Verifies the repository secrets/variables the pipeline needs before any scanner runs.
-import { rmSync } from 'node:fs';
+import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isHttpUrl, parseApps, resultsFile } from './apps.mjs';
 import { stateDir } from './state-dir.mjs';
@@ -59,7 +59,7 @@ export function runConfigCheck(env, log = console.log, stepsDir = '.dokstage/ste
   return errors.length ? 1 : 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   // never email an earlier run's app list or stage results
   for (const f of [resultsFile(stateDir(process.env)), recordsFile(stateDir(process.env))]) rmSync(f, { force: true });
   process.exit(runConfigCheck(process.env));

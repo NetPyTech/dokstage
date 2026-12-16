@@ -146,6 +146,15 @@ test('stage log is capped, keeping the end where the failure is', async () => {
   assert.match(log, /THE-END/);
 });
 
+test('a secret cut in half by the log cap is still redacted (redaction runs before the cut)', async () => {
+  const tempDir = tmp();
+  // raw log is "▶ cut\nSUPERSECRETVALUE1234END\n"; a cut to the last 14 characters lands inside the secret
+  await runStage('cut', 'printf', ['SUPERSECRETVALUE1234END\n'], { tempDir, quiet: true, maxLogBytes: 14, redact: ['SUPERSECRETVALUE1234'] });
+  const { log } = readStages(tempDir)[0];
+  assert.doesNotMatch(log, /VALUE|1234/, log);
+  assert.match(log, /\*\*\*END/);
+});
+
 test('parseStageArgs requires a command after --', () => {
   assert.deepEqual(parseStageArgs(['My stage', '--scan', '--', 'echo', 'hi']), { name: 'My stage', scan: true, okExit: [], findingsExit: undefined, hide: undefined, cmd: 'echo', args: ['hi'] });
   assert.throws(() => parseStageArgs(['My stage', 'echo']), /usage/i);
@@ -166,7 +175,7 @@ test('--hide removes matching lines (e.g. TruffleHog "Raw result:" secrets) from
   const tempDir = tmp();
   const out = [];
   const stdout = { write: (d) => (out.push(String(d)), true) };
-  await runStage('trufflehog', 'bash', ['-c', 'echo "Found verified result"; echo "Raw result: AKIA-LIVE-SECRET-KEY"; printf "Raw res"; printf "ult: SPLIT-SECRET\\nafter\\n"; exit 1'], { tempDir, hide: '^\\s*Raw result:', stdout });
+  await runStage('trufflehog', 'bash', ['-c', 'echo "Found verified result"; echo "Raw result: AKIA-LIVE-SECRET-KEY"; printf "Raw res"; printf "ult: SPLIT-SECRET\\nFile: after\\n"; exit 1'], { tempDir, hide: '^\\s*Raw result:', stdout });
   const log = readStages(tempDir)[0].log;
   for (const text of [log, out.join('')]) {
     assert.equal(/LIVE-SECRET-KEY|SPLIT-SECRET/.test(text), false, text);
@@ -312,6 +321,19 @@ test('a stage records that it is running while it runs, so a cancelled job can n
   assert.match(readStages(tempDir)[0].log, /deploy/);
 });
 
+test('a stage stopped by a forwarded SIGTERM is recorded as cancelled and stays named in running-stage.txt', async () => {
+  const tempDir = tmp();
+  const before = process.listeners('SIGTERM');
+  const done = runStage('deploy', 'sleep', ['30'], { tempDir, quiet: true });
+  // call runStage's own forwarder directly: process.emit would also reach the test runner's handlers
+  const forward = process.listeners('SIGTERM').filter((h) => !before.includes(h));
+  assert.equal(forward.length, 1);
+  forward[0]();
+  assert.notEqual(await done, 0);
+  assert.equal(readStages(tempDir)[0].status, 'cancelled');
+  assert.match(readFileSync(join(tempDir, 'running-stage.txt'), 'utf8'), /^deploy\n/);
+});
+
 test('an email for a job cancelled or timed out mid-stage names that stage', async () => {
   const { mkdirSync: mk, writeFileSync: wf } = await import('node:fs');
   const dir = tmp();
@@ -329,4 +351,50 @@ test('config check never echoes the secret DOKPLOY_URL (it ends up in the emaile
   const errs = checkConfig({ ...ok, DOKPLOY_URL: 'admin:hunter2@dokploy.internal:3000' }).errors.join('\n');
   assert.match(errs, /DOKPLOY_URL/);
   assert.equal(errs.includes('hunter2'), false);
+});
+
+test('a runtime script run through a symlinked path (e.g. a symlinked RUNNER_TEMP) still runs, it is not a silent exit 0', async () => {
+  const { cpSync, symlinkSync } = await import('node:fs');
+  const { spawnSync } = await import('node:child_process');
+  const dir = tmp();
+  cpSync(fileURLToPath(new URL('../templates/runtime', import.meta.url)), join(dir, 'real'), { recursive: true });
+  symlinkSync(join(dir, 'real'), join(dir, 'link'));
+  const r = spawnSync(process.execPath, [join(dir, 'link/stage.mjs'), 'X', '--', 'false'], { encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: dir } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /▶ X/);
+});
+
+test('--hide keeps hiding a multi-line Raw result (a private key) to its END line, then shows the next field', async () => {
+  const tempDir = tmp();
+  const out = [];
+  const stdout = { write: (d) => (out.push(String(d)), true) };
+  const key = 'Raw result: -----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAAKEYBODY1\nKEYBODY2xyz\n-----END OPENSSH PRIVATE KEY-----\nFile: x\n';
+  const single = 'Raw result: ONE-LINE-SECRET\n\nnormal text after\n';
+  await runStage('trufflehog', 'printf', ['%s', key + single], { tempDir, hide: '^\\s*Raw result:', stdout });
+  for (const text of [readStages(tempDir)[0].log, out.join('')]) {
+    assert.doesNotMatch(text, /KEYBODY|END OPENSSH|ONE-LINE-SECRET/, text);
+    assert.match(text, /File: x/);
+    assert.match(text, /normal text after/);
+  }
+  // a block that never reaches its END line stops being hidden at the next field, not at the end of the log
+  const cut = tmp();
+  await runStage('trufflehog', 'printf', ['%s', 'Raw result: -----BEGIN RSA PRIVATE KEY-----\nCUTBODY\nFile: y\n'], { tempDir: cut, hide: '^\\s*Raw result:', quiet: true });
+  assert.doesNotMatch(readStages(cut)[0].log, /CUTBODY/);
+  assert.match(readStages(cut)[0].log, /File: y/);
+});
+
+test('a step that leaves a process in the background (npm start &) finishes when its command exits, not at the job timeout', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const marker = `dokstage-bg-${process.pid}-${Date.now()}`;
+  const tempDir = tmp();
+  const started = Date.now();
+  try {
+    // exec -a names the sleep after the marker, so only this test's process is killed below
+    const code = await runStage('bg', 'bash', ['-c', `(exec -a ${marker} sleep 30) & echo started; exit 0`], { tempDir, quiet: true, exitGraceMs: 200 });
+    assert.equal(code, 0);
+    assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started}ms`);
+    assert.match(readStages(tempDir)[0].log, /started[\s\S]*background process/);
+  } finally {
+    spawnSync('pkill', ['-f', marker]);
+  }
 });

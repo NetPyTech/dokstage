@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stateDir } from './state-dir.mjs';
 import { sendSmtp, addressOf } from './smtp.mjs';
 import { readResults } from './apps.mjs';
@@ -61,7 +61,7 @@ export function buildEmail({ status, failedStep, during = true, repo, branch, sh
     : stopped ? 'The staging pipeline was cancelled or timed out'
       : several ? `The staging pipeline failed: ${several}` : failedStep ? `The staging pipeline failed at ${failedStep}`
         : stages.length ? 'The staging pipeline failed outside the Dokstage stages' : 'The staging pipeline failed before the first Dokstage stage';
-  const why = !ok && !failedStep ? `${stages.length ? 'No stage reported a failure: something around them did.' : 'Checkout, Node setup, or the job itself failed before any stage ran.'} Open the run for details.` : '';
+  const why = !ok && !failedStep ? `${stopped ? `The job was cancelled or timed out ${stages.length ? 'between stages' : 'before any stage ran'}.` : stages.length ? 'No stage reported a failure: something around them did.' : 'Checkout, Node setup, or the job itself failed before any stage ran.'} Open the run for details.` : '';
   const log = !ok ? stripAnsi(logTail || '').replace(/\s+$/, '') : '';
   const logLines = log ? log.split('\n').length : 0;
   const preview = `${ok ? 'Deployed' : stopped ? 'Cancelled' : several ? several : failedStep ? `Failed at ${failedStep}` : 'Failed'} · ${repo} · ${branch} · ${short}`;
@@ -164,25 +164,27 @@ export function resolveMail(env) {
   return { provider, from, to, ignored, smtp: { host, port, user, password } };
 }
 
-export async function runNotify(env, { fetchImpl = fetch, log = console.log, requestTimeoutMs, smtp = sendSmtp } = {}) {
+export async function runNotify(env, { fetchImpl = fetch, log = console.log, requestTimeoutMs, smtp = sendSmtp, stepsDir } = {}) {
   const mail = resolveMail(env);
   if (mail.skip) return (log(mail.skip), 0);
   if (mail.problem) return (log(`::warning::${mail.problem}`), 0);
-  if (mail.ignored.length) log(`::warning::Ignoring invalid address(es) in MAIL_TO: ${mail.ignored.join(', ')}`);
+  if (mail.ignored.length) log(`::warning::Ignoring ${mail.ignored.length} invalid entr${mail.ignored.length === 1 ? 'y' : 'ies'} in MAIL_TO`); // not their text: MAIL_TO is a secret and GitHub masks only all of it
   const dir = stateDir(env);
   const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
   const status = env.JOB_STATUS || 'failure';
   const [running, runningId = running] = read('running-stage.txt').trim().split('\n');
   const records = readStages(dir);
   const failures = records.filter((r) => r.status === 'failed');
+  // a stage stopped by a cancel or timeout: its output shows what it was doing, so it is emailed like a failure
+  const logged = records.filter((r) => r.status === 'failed' || r.status === 'cancelled');
   const interrupted = running ? `${running} (the job was cancelled or timed out while this stage was running)` : '';
   // for a cancelled run, what was running matters most; earlier failures are marked in the stage list
   const failedStep = (status.toLowerCase() === 'cancelled' && interrupted) || failures.map((r) => r.name).join(', ') || interrupted;
   const tail = (log, n) => log.replace(/\s+$/, '').split('\n').slice(-n).join('\n');
   // once a secret is known to be in the code, any other tool's output might repeat it
   const scans = failures.filter((r) => r.name.startsWith('Secrets scan ('));
-  const shown = (scans.length ? scans : failures).map((r) => ({ name: r.name, log: withoutSource(r.log) }));
-  const omitted = shown.length < failures.length ? '\n\n[other output is not emailed because a secrets scan failed; open the run]' : '';
+  const shown = (scans.length ? scans : logged).map((r) => ({ name: r.name, log: withoutSource(r.log) }));
+  const omitted = shown.length < logged.length ? '\n\n[other output is not emailed because a secrets scan failed; open the run]' : '';
   const logTail = (shown.length === 1 ? tail(shown[0].log, 60) : shown.map((r) => `== ${r.name} ==\n${tail(r.log, 40)}`).join('\n\n')) + omitted;
   // each failure gets its share of the attachment, so one noisy stage cannot push out the others
   const share = Math.floor(5_000_000 / (shown.length || 1));
@@ -190,7 +192,7 @@ export async function runNotify(env, { fetchImpl = fetch, log = console.log, req
   // list every planned stage and step; nothing is listed when the job died before the first one
   let steps = [];
   try {
-    steps = loadSteps(join(env.GITHUB_WORKSPACE || '.', '.dokstage/steps'));
+    steps = loadSteps(stepsDir ?? join(env.GITHUB_WORKSPACE || '.', '.dokstage/steps'));
   } catch {
     // a broken step file is already reported by the config check
   }
@@ -209,12 +211,18 @@ export async function runNotify(env, { fetchImpl = fetch, log = console.log, req
     log(`Email sent to ${mail.to.length} recipient(s) through ${mail.provider}`);
     return 0;
   } catch (e) {
-    // A notification outage must not turn a good deploy red.
-    log(`::warning::Failed to send email: ${e.message}`);
+    // A notification outage must not turn a good deploy red. Servers echo a refused address in their reply, and
+    // GitHub masks only the whole MAIL_TO / MAIL_FROM secret, so each address is hidden here: the bare address too
+    // ("Name <a@x>" in the secret), in any case (servers may lowercase it), longest first (a@x inside ba@x).
+    const hide = (list, label) => list.flatMap((a) => { try { return [[a, label], [addressOf(a), label]]; } catch { return [[a, label]]; } });
+    const why = [...hide([mail.from], '<sender>'), ...hide(mail.to, '<recipient>')].filter(([a]) => a).sort(([a], [b]) => b.length - a.length)
+      .reduce((t, [a, label]) => t.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), label), String(e.message));
+    log(`::warning::Failed to send email: ${why}`);
     return 0;
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exit(await runNotify(process.env));
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  // the step files the job ran: the copy next to this script, not the workspace a dependency install may have changed
+  process.exit(await runNotify(process.env, { stepsDir: join(dirname(fileURLToPath(import.meta.url)), 'steps') }));
 }

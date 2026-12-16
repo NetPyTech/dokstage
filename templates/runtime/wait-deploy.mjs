@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createClient, waitForDeploy } from './dokploy.mjs';
 import { parseApps, writeResults } from './apps.mjs';
@@ -50,7 +51,7 @@ async function deployOne(env, client, id, { log = console.log, sleep, intervalMs
   return r.status === 'done' ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const client = createClient({ baseUrl: process.env.DOKPLOY_URL, apiKey: process.env.DOKPLOY_API_KEY });
     process.exit(await runWaitDeploy(process.env, client));

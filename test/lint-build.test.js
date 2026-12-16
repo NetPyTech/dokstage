@@ -54,3 +54,10 @@ test('a DOKPLOY_APPS folder that does not exist is a reported failure, and the o
   assert.match(out, /Lint, typecheck and build failed:\n {2}- gone: folder not found/);
   assert.match(calls, /npm run lint/);
 });
+
+test('with no lint script anywhere, oxlint runs once at the root (it covers the app folders too)', () => {
+  const apps = [{ name: 'web', id: '1', dir: 'web' }];
+  const { r, calls, out } = run({ 'package.json': '{}', 'web/package.json': '{}' }, { env: { DOKPLOY_APPS: JSON.stringify(apps) } });
+  assert.equal(r.status, 0, out);
+  assert.equal(calls.match(/npx --yes oxlint/g)?.length, 1, calls);
+});

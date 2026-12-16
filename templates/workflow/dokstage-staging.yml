@@ -45,6 +45,15 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
+      # Lint and build install the project's dependencies, whose install scripts can rewrite files in the
+      # workspace. Every later step that gets secrets runs Dokstage's scripts and step files from this copy.
+      # -L copies what a symlink points to, so the copy cannot lead back into the workspace.
+      - name: Copy the Dokstage scripts out of the workspace
+        if: always() # Notify runs from this copy (its script and step list); it runs before any dependency install, so it is still safe
+        run: |
+          rm -rf "$RUNNER_TEMP/dokstage-runtime"
+          cp -RL .dokstage "$RUNNER_TEMP/dokstage-runtime"
+
       - name: Config check
         id: config
         env:
@@ -56,66 +65,67 @@ jobs:
           DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
           DEPLOY_TIMEOUT_MINUTES: ${{ vars.DEPLOY_TIMEOUT_MINUTES }}
         run: |
-          node .dokstage/stage.mjs "Config check" -- node .dokstage/config-check.mjs
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Config check" -- node "$RUNNER_TEMP/dokstage-runtime/config-check.mjs"
 
       - name: "Steps after config check"
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/run-steps.mjs --after=config-check
+          node "$RUNNER_TEMP/dokstage-runtime/run-steps.mjs" --after=config-check --dir="$RUNNER_TEMP/dokstage-runtime/steps"
 
       - name: Secrets scan (Gitleaks)
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "Secrets scan (Gitleaks)" -- node .dokstage/gitleaks-config.mjs
-          node .dokstage/stage.mjs "Secrets scan (Gitleaks)" --scan --findings-exit=3 -- docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/dokstage/gitleaks.toml:/dokstage/gitleaks.toml:ro" -w /repo {{image:gitleaks}} git -v --redact --no-banner --exit-code 3 --config /dokstage/gitleaks.toml /repo
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Secrets scan (Gitleaks)" -- node "$RUNNER_TEMP/dokstage-runtime/gitleaks-config.mjs"
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Secrets scan (Gitleaks)" --scan --findings-exit=3 -- docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/dokstage/gitleaks.toml:/dokstage/gitleaks.toml:ro" -w /repo {{image:gitleaks}} git -v --redact --no-banner --exit-code 3 --config /dokstage/gitleaks.toml /repo
 
       - name: Secrets scan (TruffleHog)
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
           EXCLUDE=""
           if [ -f .trufflehogignore ]; then EXCLUDE="--exclude-paths=/pwd/.trufflehogignore"; fi
-          node .dokstage/stage.mjs "Secrets scan (TruffleHog)" --scan --findings-exit=183 --hide='^\s*(Raw result|RawV2|Raw):' -- docker run --rm -v "$PWD:/pwd:ro" {{image:trufflehog}} filesystem /pwd $EXCLUDE --only-verified --no-update --fail
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Secrets scan (TruffleHog)" --scan --findings-exit=183 --hide='^\s*(Raw result|RawV2|Raw):' -- docker run --rm -v "$PWD:/pwd:ro" {{image:trufflehog}} filesystem /pwd $EXCLUDE --only-verified --no-update --fail
 
       - name: "Steps after secrets scans"
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/run-steps.mjs --after=secrets-scan
+          node "$RUNNER_TEMP/dokstage-runtime/run-steps.mjs" --after=secrets-scan --dir="$RUNNER_TEMP/dokstage-runtime/steps"
 
       - name: Dependency scan
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "Dependency scan (OSV-Scanner)" --scan --ok-exit=128 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:osv-scanner}} scan source -r /src
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Dependency scan (OSV-Scanner)" --scan --ok-exit=128 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:osv-scanner}} scan source -r /src
 
       - name: Semgrep report
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
+        continue-on-error: true # a crashed report tool must not block the deploy; its stage record still shows the failure
         run: |
-          node .dokstage/stage.mjs "Semgrep report (WARNING/INFO, not blocking)" --scan -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --severity=WARNING --severity=INFO /src
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Semgrep report (WARNING/INFO, not blocking)" --scan -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --severity=WARNING --severity=INFO /src
 
       - name: SAST
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "SAST (Semgrep)" --scan -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --error --severity=ERROR /src
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "SAST (Semgrep)" --scan -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --error --severity=ERROR /src
 
       - name: Docker/IaC scan
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "Docker/IaC scan (Trivy)" --scan --findings-exit=3 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:trivy}} config --exit-code 3 --severity HIGH,CRITICAL /src
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Docker/IaC scan (Trivy)" --scan --findings-exit=3 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:trivy}} config --exit-code 3 --severity HIGH,CRITICAL /src
 
       - name: Workflow security
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "Workflow security (zizmor)" --scan --findings-exit=11,12,13,14 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:zizmor}} --offline .
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Workflow security (zizmor)" --scan --findings-exit=11,12,13,14 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:zizmor}} --offline .
 
       - name: "Steps after security scans"
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/run-steps.mjs --after=security-scans
+          node "$RUNNER_TEMP/dokstage-runtime/run-steps.mjs" --after=security-scans --dir="$RUNNER_TEMP/dokstage-runtime/steps"
 
       - name: Lint, typecheck and build
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
@@ -124,21 +134,21 @@ jobs:
           RUFF_VERSION: {{tool:ruff}}
           DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
         run: |
-          node .dokstage/stage.mjs "Lint, typecheck and build" -- bash .dokstage/lint-build.sh
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Lint, typecheck and build" -- bash "$RUNNER_TEMP/dokstage-runtime/lint-build.sh"
 
       - name: "Steps after lint and build"
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/run-steps.mjs --after=lint-build
+          node "$RUNNER_TEMP/dokstage-runtime/run-steps.mjs" --after=lint-build --dir="$RUNNER_TEMP/dokstage-runtime/steps"
 
       # From here on: only when everything above passed.
       - name: "Steps after all checks"
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/run-steps.mjs --after=checks
+          node "$RUNNER_TEMP/dokstage-runtime/run-steps.mjs" --after=checks --dir="$RUNNER_TEMP/dokstage-runtime/steps"
 
       - name: Dokploy deploy
         env:
@@ -148,26 +158,26 @@ jobs:
           DEPLOY_TIMEOUT_MINUTES: ${{ vars.DEPLOY_TIMEOUT_MINUTES }}
           DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
         run: |
-          node .dokstage/stage.mjs "Dokploy deploy" -- node .dokstage/wait-deploy.mjs
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Dokploy deploy" -- node "$RUNNER_TEMP/dokstage-runtime/wait-deploy.mjs"
 
       - name: "Steps after deploy"
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/run-steps.mjs --after=deploy
+          node "$RUNNER_TEMP/dokstage-runtime/run-steps.mjs" --after=deploy --dir="$RUNNER_TEMP/dokstage-runtime/steps"
 
       - name: Health check
         env:
           HEALTH_URL: ${{ vars.HEALTH_URL }}
           DOKPLOY_APPS: ${{ vars.DOKPLOY_APPS }}
         run: |
-          node .dokstage/stage.mjs "Health check" -- node .dokstage/health-check.mjs
+          node "$RUNNER_TEMP/dokstage-runtime/stage.mjs" "Health check" -- node "$RUNNER_TEMP/dokstage-runtime/health-check.mjs"
 
       - name: "Steps after health check"
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/run-steps.mjs --after=health-check
+          node "$RUNNER_TEMP/dokstage-runtime/run-steps.mjs" --after=health-check --dir="$RUNNER_TEMP/dokstage-runtime/steps"
 
       - name: Notify
         if: always()
@@ -186,8 +196,8 @@ jobs:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
         run: |
-          if command -v node >/dev/null 2>&1 && [ -f .dokstage/notify.mjs ]; then
-            node .dokstage/notify.mjs
+          if command -v node >/dev/null 2>&1 && [ -f "$RUNNER_TEMP/dokstage-runtime/notify.mjs" ]; then
+            node "$RUNNER_TEMP/dokstage-runtime/notify.mjs"
           else
-            echo "::warning::Cannot send the email report: Node.js or .dokstage/notify.mjs is missing (checkout or Node setup failed)"
+            echo "::warning::Cannot send the email report: Node.js or the Dokstage scripts are missing (checkout, Node setup or the copy step failed)"
           fi

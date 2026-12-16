@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { installFiles } from '../lib/templates.js';
 import { choices, phaseFor, pickPosition, positionsProblem, renderStep, runsDespiteFailures, validateStepName } from '../lib/steps.js';
@@ -19,14 +19,24 @@ export default async function add({ positional, flags = {}, cwd, io, deps = {} }
     return fail(e.message);
   }
   const dest = `.dokstage/steps/${name}.yml`;
-  const taken = [dest, `.dokstage/steps/${name}.yaml`].find((f) => existsSync(join(cwd, f)));
-  if (taken) return fail(`${join(cwd, taken)} already exists; edit it instead (or: dokstage move ${name})`);
+  // the pipeline names a step by its file name minus .yml/.yaml in any case, so test.YML is already "test"
+  const stepsDir = join(cwd, '.dokstage/steps');
+  let files = [];
+  try {
+    files = readdirSync(stepsDir);
+  } catch {
+    // no steps folder yet: nothing is taken
+  }
+  const taken = files.find((f) => /\.ya?ml$/i.test(f) && f.replace(/\.ya?ml$/i, '') === name);
+  if (taken) return fail(`${join(stepsDir, taken)} already exists; edit it instead (or: dokstage move ${name})`);
   try {
     const list = choices(loadSteps(join(cwd, '.dokstage/steps'), { draft: true }), name);
     const usual = phaseFor(name);
     const at = await pickPosition({ list, flag: flags.after, io, interactive: deps.isTTY ?? process.stdin.isTTY, fallback: DEFAULT_AFTER[usual] });
     if (at.error) return fail(at.error);
-    installFiles({ targetDir: cwd, files: [{ dest, content: renderStep(name, { dir: cwd, phase: at.phase, after: at.key }) }], force: false });
+    // a case-insensitive filesystem finds Test.yml under test.yml, so the check above can pass and the write be skipped
+    const { skipped } = installFiles({ targetDir: cwd, files: [{ dest, content: renderStep(name, { dir: cwd, phase: at.phase, after: at.key }) }], force: false });
+    if (skipped.length) return fail(`${join(cwd, dest)} already exists; edit it instead`);
     if (usual !== 'test' && at.phase === 'test') io.err(runsDespiteFailures(name));
   } catch (e) {
     return fail(e.message);

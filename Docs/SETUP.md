@@ -60,9 +60,9 @@ The workflow runs on every push; a small `gate` job compares the full ref with `
 | `DOKPLOY_PROJECT`, `DOKPLOY_ENVIRONMENT` | the project: yes; the environment: only when an app name is in several Dokploy environments | not saved (used to find the app) | | exactly as in Dokploy; `init` never guesses the environment |
 | `DOKPLOY_APP` | yes | secret `DOKPLOY_APPLICATION_ID` (one app) or variable `DOKPLOY_APPS` (several) | | several apps: comma separated; a comma inside a name is `\,` |
 | `HEALTH_URL` | one app only | variable | | must answer 2xx |
-| `STAGING_BRANCH`, `STAGING_RUNNER` | no | variables | `staging`, `ubuntu-latest` | the runner **label**, not its name |
+| `STAGING_BRANCH`, `STAGING_RUNNER` | no | variables | `staging`, `ubuntu-latest` | the runner **label**, not its name; with `--yes` and not set, an org-level variable of the same name is kept, not overwritten |
 | `APP_DIR_<NAME>`, `HEALTH_URL_<NAME>` | several apps; the health URL is always required (a URL or `none`) | part of `DOKPLOY_APPS` | folder: one with the app's name, else `.` | `<NAME>`: the app name in capitals, other characters as `_` (`worker-1` → `WORKER_1`); health: a URL or `none` |
-| `MAIL_PROVIDER` | no | variable | `resend` if only `RESEND_API_KEY` is set | `resend`, `gmail`, `smtp` or `none`; unset leaves email as it is |
+| `MAIL_PROVIDER` | no | variable | `resend` if only `RESEND_API_KEY` is set and no other provider is saved | `resend`, `gmail`, `smtp` or `none`; unset leaves email as it is |
 | `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_TO`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | only what the chosen service needs ([email setup for each service](EMAIL.md)) | `SMTP_HOST`, `SMTP_PORT`: variables; the rest: secrets | `SMTP_PORT` 587; `gmail` sends from the `SMTP_USER` address | `RESEND_FROM_EMAIL` and `RESEND_TO_EMAILS`: older names for `MAIL_FROM` and `MAIL_TO`, read for `resend` only |
 
 ## Several applications in one repo
@@ -128,12 +128,12 @@ Every finding at the level shown below blocks the deploy. To accept one, record 
 | Secrets | Gitleaks (history), TruffleHog (verified only) | `.gitleaks.toml` or `.gitleaksignore`; `.trufflehogignore` (paths) |
 | Workflow files | zizmor | a `# zizmor: ignore[rule]` comment |
 | Dependencies | OSV-Scanner, any vulnerability | `osv-scanner.toml` next to the lockfile |
-| Code | Semgrep `p/default`, ERROR severity (WARNING/INFO are only listed) | a `# nosemgrep` comment or `.semgrepignore` |
+| Code | Semgrep `p/default`, ERROR severity (WARNING/INFO are only listed, and a crash of that report does not block) | a `# nosemgrep` comment or `.semgrepignore` |
 | Dockerfile, compose, IaC | Trivy `config`, HIGH and CRITICAL | `.trivyignore` |
 
 A scanner whose **tool failed to run** (Docker missing or unable to pull the image, a crash, a rejected flag) also fails, and the log says it is not a scan result. OSV-Scanner exiting 128 means "no lockfiles, nothing to scan" and passes. Every action is pinned to a commit SHA and every scanner image to a digest in the generated workflow, so a moved tag cannot change what runs ([why pins matter](ARCHITECTURE.md#security-model-secrets-pinning-and-trust)).
 
-Lint, typecheck and build use what the repo defines: dependencies are installed with the project's package manager (pnpm or yarn through corepack, otherwise npm), then `npm run lint`, the project's own `node_modules/.bin/tsc`, and `npm run build`; Python projects get ruff. With no lint script it falls back to a pinned oxlint (Node) or ruff. If `tsconfig.json` exists but TypeScript is not installed, the typecheck is skipped with a warning (it never runs `npx tsc`). mypy is not run by default; add it as a `test` step.
+Lint, typecheck and build use what the repo defines: dependencies are installed with the project's package manager (pnpm or yarn through corepack, otherwise npm), then `npm run lint`, the project's own `node_modules/.bin/tsc`, and `npm run build` (with Yarn Plug'n'Play, `corepack yarn run` instead); Python projects get ruff. With no lint script it falls back to a pinned oxlint (Node) or ruff. If `tsconfig.json` exists but TypeScript is not installed, the typecheck is skipped with a warning (it never runs `npx tsc`). mypy is not run by default; add it as a `test` step.
 
 ## Steps: tests, migrations, anything else
 

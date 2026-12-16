@@ -39,7 +39,7 @@ export function createGh({ exec = defaultExec } = {}) {
       const remote = exec('git', ['remote', 'get-url', 'origin'], { cwd: dir });
       if (remote.status !== 0) throw new Error('No "origin" remote. Run: git remote add origin <github-url>');
       const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?\s*$/.exec(remote.stdout);
-      if (!m) throw new Error(`origin is not a GitHub URL: ${remote.stdout.trim()}`);
+      if (!m) throw new Error(`origin is not a GitHub URL: ${remote.stdout.trim().replace(/\/\/[^/\s]*@/, '//')}`); // never print a token kept in the URL
       return { repo: `${m[1]}/${m[2]}` };
     },
     // Values go on stdin so they never appear in argv or process listings.
@@ -67,14 +67,17 @@ export function createGh({ exec = defaultExec } = {}) {
       const org = apiLines(`repos/${repo}/actions/organization-variables?per_page=100`, '.variables[].name', null);
       return Object.assign([...apiLines(`repos/${repo}/actions/variables?per_page=100`, '.variables[].name', 'listing variables'), ...org], { partial: org.partial });
     },
-    // Current values of the repo-level variables in one call (for keeping them on a re-run); {} if unreadable.
+    // Current values of the repo-level variables in one call (for keeping them on a re-run); null if unreadable,
+    // so a failed read is not mistaken for "nothing saved yet".
+    // Through the API: older gh releases have no `gh variable list --json`.
     variableValues(repo) {
-      const r = exec('gh', ['variable', 'list', '--repo', repo, '--json', 'name,value']);
-      if (r.status !== 0) return {};
       try {
-        return Object.fromEntries(JSON.parse(r.stdout).map((v) => [v.name, v.value]));
+        return Object.fromEntries(apiLines(`repos/${repo}/actions/variables?per_page=100`, '.variables[] | {name, value} | tojson', 'reading variables').map((l) => {
+          const v = JSON.parse(l);
+          return [v.name, v.value];
+        }));
       } catch {
-        return {};
+        return null;
       }
     },
     // Repo-level first, then the org-level variables shared with the repo (`gh variable get --repo` cannot read those).

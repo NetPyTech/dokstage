@@ -43,7 +43,7 @@ The one exception is the config check. If it fails, nothing else runs.
 | 3 | [Secrets scan (TruffleHog)](#trufflehog-verified-secret-scanning) | the config check passed | a verified, live secret |
 | | your steps `after: secrets-scan` | the config check passed | a step fails |
 | 4 | [Dependency scan (OSV-Scanner)](#osv-scanner-dependency-scan) | the config check passed | any known vulnerability |
-| 5 | [Semgrep report (WARNING/INFO, not blocking)](#semgrep-static-analysis-sast-and-the-semgrep-report) | the config check passed | only if Semgrep itself crashes |
+| 5 | [Semgrep report (WARNING/INFO, not blocking)](#semgrep-static-analysis-sast-and-the-semgrep-report) | the config check passed | never (a Semgrep crash is marked failed in the email, but does not block the deploy) |
 | 6 | [SAST (Semgrep)](#semgrep-static-analysis-sast-and-the-semgrep-report) | the config check passed | any ERROR severity finding |
 | 7 | [Docker/IaC scan (Trivy)](#trivy-dockerfile-and-iac-scan) | the config check passed | any HIGH or CRITICAL finding |
 | 8 | [Workflow security (zizmor)](#zizmor-workflow-security-scan) | the config check passed | any finding |
@@ -58,6 +58,8 @@ The one exception is the config check. If it fails, nothing else runs.
 | 13 | [Notify](#email-notifications) | always, even after a failure or a cancel | never (a send error is only a warning) |
 
 In the workflow file, the checks carry `if: ${{ !cancelled() && steps.config.outcome == 'success' }}`. The later stages carry no `if:`, so GitHub skips them after any failure. A row with no number is a place where your own [custom CI steps](STEPS.md#where-a-step-runs) can run. If you have no steps there, the row does nothing.
+
+Before the config check, the workflow copies `.dokstage/` to `$RUNNER_TEMP/dokstage-runtime`. Every later stage runs the Dokstage scripts and your step files from that copy, so a dependency installed during lint and build cannot change them ([why](ARCHITECTURE.md#security-model-secrets-pinning-and-trust)). The copy is made fresh on every run, so you still edit your steps in `.dokstage/steps/`. It runs even when an earlier step failed or the run was cancelled (`if: always()`), so Notify can still find its script. It is not a stage and does not appear in the email.
 
 You cannot switch a built-in stage off. To accept a scanner finding, record it in that scanner's ignore file instead: see [what blocks a deploy](SETUP.md#scanners-what-blocks-a-deploy).
 
@@ -140,7 +142,7 @@ The pipeline builds the Gitleaks config at run time (`gitleaks-config.mjs`). It 
 
 **What fails it:** a verified, live secret.
 
-**How to fix it:** revoke and rotate the secret at once, then remove it from the code. The `Raw result:` lines, which would print the live secret, are replaced with `[line hidden]` in the console and in the email (the stage runs with `--hide`).
+**How to fix it:** revoke and rotate the secret at once, then remove it from the code. The `Raw result:` lines, which would print the live secret, are replaced with `[line hidden]` in the console and in the email (the stage runs with `--hide`). A private key printed over several lines is hidden down to its `-----END` line.
 
 ### Neither secret scanner is complete
 
@@ -177,7 +179,7 @@ To accept a finding instead of fixing it, use the ignore file listed in [what bl
 
 Static application security testing (SAST) reads your source code for unsafe patterns, without running it. Semgrep does this in two stages, both with the registry ruleset `p/default` and with metrics off:
 
-- **Semgrep report (WARNING/INFO, not blocking)** (`--severity=WARNING --severity=INFO`) lists the less serious findings, such as a bare `eval()`. It never fails on findings; it fails only if Semgrep itself crashes.
+- **Semgrep report (WARNING/INFO, not blocking)** (`--severity=WARNING --severity=INFO`) lists the less serious findings, such as a bare `eval()`. It never fails on findings. If Semgrep itself crashes, the stage is marked failed in the email, but the workflow step has `continue-on-error: true`, so the deploy still goes ahead and the run counts as passed.
 - **SAST (Semgrep)** (`--error --severity=ERROR`) fails on any ERROR severity finding. Command injection through Express request data, such as `exec('ls ' + req.query.dir)`, is ERROR level.
 
 **How to fix it:** fix the code, or mark an accepted line with a `# nosemgrep` comment, or exclude paths in `.semgrepignore`.
@@ -222,12 +224,13 @@ Gitleaks and Trivy exit 1 both for findings and for fatal errors, so each is tol
 **What it does:** `.dokstage/lint-build.sh` runs the checks your project already defines. It detects the stack from the files in the folder.
 
 - **Node.js** (`package.json` present):
-  1. Install dependencies with the project's package manager: `pnpm-lock.yaml` or `yarn.lock` through corepack, `package-lock.json` with `npm ci`, otherwise `npm install`.
+  1. Install dependencies with the project's package manager: `pnpm-lock.yaml` through corepack pnpm (`--frozen-lockfile`), `yarn.lock` through corepack yarn, `package-lock.json` with `npm ci`, otherwise `npm install`. For yarn, a Yarn 2+ (Berry) lockfile (it has a `__metadata:` line) installs with `--immutable`, and a Yarn 1 lockfile with `--frozen-lockfile`. Corepack's `pnpm` and `yarn` shims are put on `PATH` first, so your own scripts can call them. They are also added to `$GITHUB_PATH`, so your steps after this stage can call them too.
   2. Lint: `npm run lint` if the script exists, otherwise `oxlint` at the pinned version.
   3. Typecheck: if `tsconfig.json` exists, the project's own `node_modules/.bin/tsc --noEmit`. If TypeScript is not installed, the typecheck is skipped with a warning. It never runs `npx tsc`, because that could install an unrelated package named `tsc`.
   4. Build: `npm run build` if the script exists.
+  5. Yarn Plug'n'Play (a `.pnp.cjs` file in the folder, or at the repository root for a workspace member, so there is no `node_modules`): lint and build run with `corepack yarn run` instead of `npm run`, and the typecheck runs `corepack yarn run tsc --noEmit` when that folder's `package.json` lists `typescript`.
 - **Python** (`pyproject.toml` or `requirements.txt`): a virtual environment under `$RUNNER_TEMP`, ruff at the pinned version, then `ruff check .`.
-- **With several apps** (`DOKPLOY_APPS`): the same checks also run inside each app's folder. A folder listed in the root's workspaces is not installed a second time (`workspaces` in `package.json` for npm and yarn, `packages` in `pnpm-workspace.yaml` for pnpm). A folder with no `package.json` or Python project file gets a warning.
+- **With several apps** (`DOKPLOY_APPS`): the same checks also run inside each app's folder. A folder listed in the root's workspaces is not installed a second time (`workspaces` in `package.json` for npm and yarn, `packages` in `pnpm-workspace.yaml` for pnpm). When the root has no lint script, its `oxlint` run already covers every folder, so an app folder without a lint script is not linted again. A folder with no `package.json` or Python project file gets a warning.
 - **Other stacks** skip this stage. Add real checks as [custom CI steps](STEPS.md).
 
 **What fails it:** any failed install, lint, typecheck or build. A failure does not stop the rest: a failed lint still lets the build run, and a failed app still lets the next app run. The stage lists every failure at the end. A failed install skips the other checks in that folder. An app folder that does not exist is recorded as a failure (`<dir>: folder not found`).
@@ -252,7 +255,7 @@ Gitleaks and Trivy exit 1 both for findings and for fatal errors, so each is tol
 4. Poll `deployment.all` every 5 seconds. Only deployments **not** in the remembered set count. If Dokploy echoes our title (`dokstage <sha> run <run id>`) on a new deployment, only that one counts, so a manual deployment finishing meanwhile is not mistaken for ours. If Dokploy stores a different title (it did in a real run), any new deployment counts, and a timeout then lists the deployments it saw. Up to 4 failed polls in a row are tolerated; the 5th aborts. The first deployment to reach `done`, `error` or `cancelled` ends the wait: `done` passes, anything else fails.
 5. The timeout is **wall-clock** time, so slow polls cannot stretch it. If no new deployment finishes in time, the stage fails with a message naming the application (and the last poll error, if any).
 
-**Safety:** every Dokploy request has a 15-second timeout. Redirects are not followed, so the API key is never re-sent to another address; if `DOKPLOY_URL` redirects, the error tells you the address to use instead. Authentication is the `x-api-key` header. Error messages never contain the API key, and long responses from Dokploy are cut to 500 characters. The poll follows Dokploy's public API reference; it has not been tested against every Dokploy version.
+**Safety:** every Dokploy request has a 15-second timeout. Redirects are not followed, so the API key is never re-sent to another address; if `DOKPLOY_URL` redirects, the error says so and names only the scheme (`https://`), not the address, because `DOKPLOY_URL` is a secret. Authentication is the `x-api-key` header. Error messages never contain the API key, and long responses from Dokploy are cut to 500 characters. The poll follows Dokploy's public API reference; it has not been tested against every Dokploy version.
 
 **With several apps** (`DOKPLOY_APPS`), these steps run for one app after another, in list order. The first failure stops the stage, and later apps are not deployed. The timeout applies to each app, within the job's 60-minute limit.
 
@@ -286,7 +289,7 @@ Gitleaks and Trivy exit 1 both for findings and for fatal errors, so each is tol
 - the repository, branch, commit, author and a button to the run;
 - every stage and step, marked passed, failed, cancelled or not run;
 - with several apps, one line per app: `deployed`, `failed`, `skipped` or `unfinished`, and `healthy` or `unhealthy`;
-- for a failure, the last lines of each failed stage (60 lines for one failure, 40 each for several), with the full output attached as `stage.log`.
+- for a failure, the last lines of each failed stage (60 lines for one failure, 40 each for several), with the full output attached as `stage.log`. A stage stopped by a cancel or timeout is included the same way, so you can see what it was doing.
 
 The email is HTML with a plain-text copy. It adapts to dark mode and phone screens and loads nothing from the internet.
 
@@ -295,7 +298,7 @@ The email is HTML with a plain-text copy. It adapts to dark mode and phone scree
 **How it is sent:** with the service in the `MAIL_PROVIDER` variable: `resend` (the Resend API), `gmail` or `smtp`. SMTP is a hand-written client with no dependency: TLS from the start on port 465, STARTTLS on any other port, and login with AUTH PLAIN or LOGIN. Setup for each provider: [email reports](EMAIL.md).
 
 - `MAIL_PROVIDER` set to `none`, or unset with no `RESEND_API_KEY`: no email, with a log line. An old setup with only `RESEND_API_KEY` is treated as `resend`.
-- A chosen provider with a missing or invalid setting (host, password, sender, no valid recipient, bad port): no email, with a `::warning::` that names the setting. An invalid address among several recipients is skipped with a warning, and the rest still get the report.
+- A chosen provider with a missing or invalid setting (host, password, sender, no valid recipient, bad port): no email, with a `::warning::` that names the setting. An invalid address among several recipients is skipped with a warning that gives only how many were skipped (`Ignoring 1 invalid entry in MAIL_TO`), never their text, because `MAIL_TO` is a secret. The rest still get the report.
 - A server that does not offer STARTTLS on a port other than 465 is refused before any login is sent. The whole SMTP exchange is limited to 30 seconds.
 - Recipients can be written as `a@x.com, b@x.com`, a JSON array, or separated by semicolons or spaces.
 
@@ -305,16 +308,16 @@ The email is HTML with a plain-text copy. It adapts to dark mode and phone scree
 
 Every stage and every step runs through `stage.mjs`. It streams the output to the GitHub log and appends one record (name, result, output) per stage to `$RUNNER_TEMP/dokstage/stages.jsonl`. The email is built from these records.
 
-**Cancelled runs.** Each stage writes its name to `running-stage.txt` while it runs. If the job is cancelled or times out during a stage, the email names that stage as the one that was running.
+**Cancelled runs.** Each stage writes its name to `running-stage.txt` while it runs. If the job is cancelled or times out during a stage, that stage is recorded as cancelled, and the email names it as the one that was running.
 
 **Size.** Each record keeps the last 5 MB of output. Which parts of a failed stage's output are emailed and attached is described under [email notifications](#email-notifications).
 
-**Redaction** (replacing secret values with `***`). GitHub hides secrets in its own log view, but not in text the pipeline emails itself. So `stage.mjs` removes known secret values before it writes a record:
+**Redaction** (replacing secret values with `***`). GitHub hides secrets in its own log view, but not in text the pipeline emails itself. So `stage.mjs` removes known secret values from the output it keeps:
 
 - for your steps, the values of all repository secrets passed to the step runner;
-- for every stage, `DOKPLOY_URL` and any environment variable of that stage whose name contains `API_KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `PASSWD`.
+- for every stage, `DOKPLOY_URL`, `DOKPLOY_APPLICATION_ID` and any environment variable of that stage whose name contains `API_KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `PASSWD`.
 
-Short values are left alone: under 6 characters for step secrets, under 8 for environment variables. Redaction applies to the stored and emailed log, after it is cut to 5 MB. It does not change what GitHub shows in the console.
+Short values are left alone: under 6 characters for step secrets, under 8 for environment variables. Redaction applies to the stored and emailed log, and runs before the log is cut to 5 MB, so a cut cannot leave half a secret behind. It does not change what GitHub shows in the console.
 
 ## Updating pinned versions
 
@@ -352,7 +355,7 @@ That run predates running all checks together and choosing step positions, which
 - `mypy` is not run by default.
 - With several apps, there is no rollback and no deploy-only-what-changed; see [the limits](SETUP.md#limits).
 - The step jobs receive all repository secrets in one environment variable (`DOKSTAGE_SECRETS`). Linux limits one variable to 128 KiB, so an organization whose visible secrets add up to more than that will see the step stages fail to start, even with no step files.
-- Log redaction replaces exact secret values. A multi-line secret (such as a private key) that a tool prints re-formatted, or that is cut by the 5 MB log limit, may not match.
+- Log redaction replaces exact secret values. A multi-line secret (such as a private key) that a tool prints re-formatted may not match. (The 5 MB cut is not a gap: redaction runs before it.)
 - `DEPLOY_TIMEOUT_MINUTES` accepts any positive number, but the whole job is limited to 60 minutes, so keep it well below that (the scans and build run first). With several apps each deploy has its own timeout, one after another; the config check warns (it does not fail) when apps times minutes reaches 45 (for one app, when the timeout alone does).
 - Quick pushes: GitHub keeps only one pending run per concurrency group (`dokstage-<ref>`, `cancel-in-progress: false`), so a queued run replaced by a newer push is cancelled before it starts and sends no email. The newest run covers those commits and reports.
 - `dokstage doctor` cannot read a secret's value, so it cannot confirm that the stored `DOKPLOY_APPLICATION_ID` still exists unless you export it in your shell.

@@ -7,6 +7,7 @@ This page shows how to move a repository to a newer Dokstage version, and what c
 - `dokstage --version` shows the CLI version installed on your computer.
 - `.dokstage/VERSION` in the repository shows the version its pipeline files came from.
 - `dokstage doctor` compares the two. A `FAIL installed files match this CLI` line means they differ.
+- `dokstage init` stops while they differ (`The files here come from dokstage X, but this CLI is Y`). Run `dokstage upgrade` first; if the files are newer than the CLI, update the CLI instead.
 
 `dokstage upgrade` needs no GitHub login and no Dokploy access: it only rewrites files in your repository.
 
