@@ -243,7 +243,7 @@ cd /opt/runners/<my-app>
 ./config.sh --url https://github.com/<owner>/<repo> --token <TOKEN>
 
 # Run it with the three flags added at the end:
-./config.sh --url https://github.com/<owner>/<repo> --token <TOKEN> --unattended --name my-app-runner --labels staging
+./config.sh --url https://github.com/<owner>/<repo> --token <TOKEN> --unattended --name <my-app>-runner --labels staging
 ```
 **You should see:** `Runner successfully added`.
 
