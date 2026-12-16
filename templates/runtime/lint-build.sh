@@ -80,7 +80,11 @@ if [ "$root_python" = yes ]; then check "repo root: ruff" python_checks || true;
 if [ -n "${DOKPLOY_APPS:-}" ]; then
   dirs="$(node "$here/apps.mjs" dirs)"
   while read -r -u 3 dir; do
-    cd "$root/$dir"
+    if ! cd "$root/$dir" 2>/dev/null; then
+      failed+=("$dir: folder not found")
+      echo "::error::$dir: folder not found"
+      continue
+    fi
     if [ "$PWD" = "$root" ]; then
       if [ "$root_node" = no ] && [ "$root_python" = no ]; then
         echo "::warning::an app covers the whole repo (.), but the root has no package.json or Python project file, so nothing was linted or built for it"

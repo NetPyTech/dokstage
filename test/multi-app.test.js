@@ -13,6 +13,7 @@ import { runNotify } from '../templates/runtime/notify.mjs';
 import { createGh } from '../src/lib/github.js';
 import init from '../src/commands/init.js';
 import { runChecks } from '../src/commands/doctor.js';
+import { CLI_VERSION } from '../src/commands/upgrade.js';
 import { makeRepo } from './helpers.js';
 
 const APPS = [
@@ -276,7 +277,7 @@ test('going back to one app removes the list so it cannot override', async () =>
 });
 
 test('doctor checks every listed app and does not ask for the single-app settings', async () => {
-  const cwd = makeRepo({ '.dokstage/VERSION': '1', '.github/workflows/dokstage-staging.yml': 'DOKPLOY_APPS' });
+  const cwd = makeRepo({ '.dokstage/VERSION': CLI_VERSION, '.github/workflows/dokstage-staging.yml': 'DOKPLOY_APPS' });
   const gh = {
     assertReady: () => ({ repo: 'acme/web' }),
     listSecrets: () => ['DOKPLOY_URL', 'DOKPLOY_API_KEY'],
@@ -450,7 +451,7 @@ test('apps set to "." in a repo with nothing to check at the root get a warning'
 });
 
 test('doctor does not fall back to the single-app check when the list is broken', async () => {
-  const cwd = makeRepo({ '.dokstage/VERSION': '1', '.github/workflows/dokstage-staging.yml': 'DOKPLOY_APPS' });
+  const cwd = makeRepo({ '.dokstage/VERSION': CLI_VERSION, '.github/workflows/dokstage-staging.yml': 'DOKPLOY_APPS' });
   const gh = { assertReady: () => ({ repo: 'acme/web' }), listSecrets: () => [], listVariables: () => ['DOKPLOY_APPS'], getVariable: () => '[' };
   const createClient = () => ({ listApps: async () => [{ applicationId: 'B1' }] });
   const checks = await runChecks({ cwd, env: { DOKPLOY_URL: 'https://d.example.test', DOKPLOY_API_KEY: 'k', DOKPLOY_APPLICATION_ID: 'B1' }, deps: { gh, createClient, exec: () => ({ status: 0, stdout: '', stderr: '' }) } });
@@ -491,7 +492,7 @@ test('each health result is on record as soon as that app is checked', async () 
 });
 
 test('doctor does not ask a several-apps repo for DOKPLOY_APPLICATION_ID', async () => {
-  const cwd = makeRepo({ '.dokstage/VERSION': '1', '.github/workflows/dokstage-staging.yml': 'DOKPLOY_APPS' });
+  const cwd = makeRepo({ '.dokstage/VERSION': CLI_VERSION, '.github/workflows/dokstage-staging.yml': 'DOKPLOY_APPS' });
   const gh = { assertReady: () => ({ repo: 'acme/web' }), listSecrets: () => [], listVariables: () => ['DOKPLOY_APPS'], getVariable: () => LIST };
   const checks = await runChecks({ cwd, env: {}, deps: { gh, exec: () => ({ status: 0, stdout: '', stderr: '' }) } });
   const skipped = checks.find((c) => c.name === 'Dokploy check');

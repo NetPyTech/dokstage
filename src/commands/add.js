@@ -31,6 +31,6 @@ export default async function add({ positional, flags = {}, cwd, io, deps = {} }
   } catch (e) {
     return fail(e.message);
   }
-  io.out(`created ${join(cwd, dest)}\nedit the "run:" section, then commit it; the pipeline picks it up automatically\n`);
+  io.out(`created ${join(cwd, dest)}\nthe pipeline refuses this step until its "run:" section has real commands, so edit it before you push; then commit it and the pipeline picks it up automatically\n`);
   return 0;
 }

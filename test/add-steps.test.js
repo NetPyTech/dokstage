@@ -89,6 +89,17 @@ test('steps surfaces a step file error with exit 1', async () => {
   assert.match(r.o.err, /bad\.yml:1/);
 });
 
+test('steps shows a freshly added step in the plan, then says why the pipeline would reject it', async () => {
+  const cwd = makeRepo();
+  const a = ctx(cwd, ['migrate']);
+  assert.equal(await add(a.c), 0);
+  assert.match(a.o.out, /refuses this step until its "run:" section has real commands/);
+  const r = ctx(cwd, []);
+  assert.equal(await steps(r.c), 1);
+  assert.match(r.o.out, /\+ .*\(migrate\.yml, only if all checks pass\)/);
+  assert.match(r.o.err, /run is empty/);
+});
+
 test('renderStep inserts detected file names literally, even ones with $-patterns', async () => {
   const { renderStep } = await import('../src/lib/steps.js');
   const text = renderStep('migrate', { dir: makeRepo({ 'knexfile.$&x.js': '' }) });

@@ -246,7 +246,7 @@ test('CODEBASE.md mentions every source, template, script and test file, and the
   const missing = ['bin', 'src', 'templates', 'scripts', 'test'].flatMap(walk).filter((f) => !map.includes(f.split('/').pop()));
   assert.deepEqual(missing, [], `Docs/CODEBASE.md does not mention: ${missing.join(', ')}`);
   const registry = read('src/commands/index.js');
-  for (const c of ['init', 'add', 'steps', 'doctor', 'upgrade', 'dokploy']) {
+  for (const c of ['init', 'add', 'steps', 'doctor', 'upgrade', 'dokploy', 'skill']) {
     assert.ok(registry.includes(c), `command ${c} is gone from the registry`);
     assert.ok(read('README.md').includes(`dokstage ${c}`), `README does not mention dokstage ${c}`);
   }
@@ -259,4 +259,53 @@ test('every image in the README and docs is an absolute raw.githubusercontent.co
     assert.equal(/!\[[^\]]*\]\((?!https:)[^)]*\.(svg|png)\)/.test(t), false, `${f} has a relative markdown image`);
     for (const m of t.matchAll(/https:\/\/raw\.githubusercontent\.com\/NetPyTech\/dokstage\/main\/(assets\/[\w.-]+\.(?:svg|png))/g)) assert.ok(existsSync(join(root, m[1])), `${f}: ${m[1]} is missing from assets/`);
   }
+});
+
+test('the dokstage skill is valid, current and never asks for secrets in chat', async () => {
+  const text = read('skills/dokstage/SKILL.md');
+  const front = text.split('---')[1] ?? '';
+  assert.match(front, /^name: dokstage$/m);
+  const description = front.match(/^description: (.+)$/m)?.[1] ?? '';
+  assert.ok(description.length >= 1 && description.length <= 1024, `description length ${description.length}`);
+  const { commands } = await import('../src/commands/index.js');
+  for (const [, c] of text.matchAll(/`dokstage (\w+)/g)) assert.ok(Object.hasOwn(commands, c), `the skill names a command that does not exist: dokstage ${c}`);
+  for (const [doc] of text.matchAll(/Docs\/[A-Z]+\.md/g)) assert.ok(existsSync(join(root, doc)), `the skill points to a missing doc: ${doc}`);
+  for (const s of ['npm view dokstage version', 'dokstage skill', 'dokstage upgrade', 'dokstage init --dry-run', 'dokstage doctor', 'dokstage add', 'Auto Deploy', 'gh secret set', 'Docs/RUNNER.md', 'Docs/TROUBLESHOOTING.md', 'github.com/NetPyTech/dokstage']) assert.ok(text.includes(s), `the skill should mention: ${s}`);
+  assert.match(text, /never ask[^.]*(secret|API key|password)/i);
+  assert.ok(text.split('\n').length <= 500, 'the skill must stay small: details belong in Docs/');
+});
+
+test('README has a quick start for coding agents, between Quick start and Contents', () => {
+  const t = read('README.md');
+  const at = idx(t, '## Quick start with your AI coding agent');
+  assert.ok(at > idx(t, '## Quick start\n') && at < idx(t, '## Contents'), 'section out of place');
+  const section = t.slice(at, idx(t, '## Contents'));
+  for (const s of ['npx dokstage@latest skill', 'npx skills add NetPyTech/dokstage', '.kiro/skills', '```']) assert.ok(section.includes(s), `agent quick start: ${s}`);
+  assert.ok(t.slice(idx(t, '## Contents'), idx(t, '## What you need')).includes('(#quick-start-with-your-ai-coding-agent)'), 'contents link');
+});
+
+test('SETUP.md lists every value init reads, and how to set DEPLOY_TIMEOUT_MINUTES', () => {
+  const t = read('Docs/SETUP.md');
+  const start = idx(t, '## Every value init reads');
+  const end = t.indexOf('\n## ', start + 1);
+  const section = t.slice(start, end < 0 ? undefined : end);
+  for (const s of ['DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_PROJECT', 'DOKPLOY_APP', 'HEALTH_URL', 'STAGING_BRANCH', 'STAGING_RUNNER', 'DOKPLOY_ENVIRONMENT', 'APP_DIR_', 'HEALTH_URL_', 'MAIL_PROVIDER', 'RESEND_API_KEY', 'MAIL_FROM', 'MAIL_TO', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_FROM_EMAIL', 'RESEND_TO_EMAILS', 'gh variable set DEPLOY_TIMEOUT_MINUTES']) assert.ok(section.includes(s), `SETUP.md init values: ${s}`);
+});
+
+test('final-review fixes: dry run without secrets, safe Kiro copy, quoted values, Node check, upgrade asks, positions and flags exist', async () => {
+  const skill = read('skills/dokstage/SKILL.md');
+  assert.match(skill, /DOKPLOY_URL=https:\/\/placeholder DOKPLOY_API_KEY=placeholder [^\n]*dokstage init --yes --dry-run/, 'the agent runs the dry run itself, with placeholder secrets');
+  assert.match(skill, /node --version/);
+  assert.match(skill, /Ask before[^\n]*`dokstage upgrade`/);
+  assert.match(skill, /DOKPLOY_APP='[^']+'/, 'example values are quoted (app names can contain spaces)');
+  const { POSITIONS } = await import('../templates/runtime/steps.mjs');
+  const ids = new Set(POSITIONS.map((p) => p.id));
+  for (const [, at] of skill.matchAll(/--after=([a-z-]+)/g)) assert.ok(ids.has(at), `unknown position in the skill: ${at}`);
+  const cli = read('src/cli.js');
+  for (const [, f] of skill.matchAll(/`dokstage \w+[^`]*?--([a-z-]+)/g)) assert.ok(cli.includes(`'${f}'`), `unknown flag in the skill: --${f}`);
+  const readme = read('README.md');
+  assert.ok(readme.includes('mkdir -p .kiro/skills && cp -r ~/.agents/skills/dokstage .kiro/skills/'), 'Kiro copy must create the folder');
+  const setup = read('Docs/SETUP.md');
+  assert.ok(!setup.includes('or already saved in GitHub from an earlier run'), 'secrets cannot be read back from GitHub');
+  assert.ok(!setup.includes('the health URL is required with `--yes`'), 'the per-app health URL is always required');
 });

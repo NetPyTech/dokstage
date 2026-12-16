@@ -1,16 +1,12 @@
 # Security policy
 
-Dokstage installs a CI/CD pipeline that handles deployment credentials, so we take security reports seriously.
+Dokstage installs a CI/CD pipeline that handles deployment credentials, so we take security reports seriously. This page explains how to report a vulnerability, which versions get fixes, and what counts as a Dokstage vulnerability.
 
-## Supported versions
-
-Only the latest published release receives security fixes. Please upgrade (`npx dokstage@latest upgrade`) before reporting.
-
-## Reporting a vulnerability
+## How to report a vulnerability
 
 **Please do not open a public issue for a security problem.**
 
-Use GitHub's private vulnerability reporting: open the repository's **Security** tab, choose **Report a vulnerability**, and describe the problem. Only the maintainers can see it.
+Use GitHub's private vulnerability reporting: open the repository's **Security** tab, choose **Report a vulnerability**, and describe the problem. Only you and the maintainers can see the report.
 
 Helpful details:
 
@@ -22,12 +18,21 @@ Helpful details:
 
 We aim to acknowledge a report within a few days and to keep you updated until it is fixed. We will credit you in the release notes unless you prefer otherwise.
 
-## Scope
+## Supported versions
 
-In scope: the CLI (`src/`, `bin/`), the generated workflow and the runtime scripts it installs (`templates/`), and how they handle secrets, logs and the commands they run.
+Only the latest published release receives security fixes. Please upgrade (`npx dokstage@latest upgrade`) and check that the problem still happens before you report it.
+
+## Scope: what counts as a Dokstage vulnerability
+
+In scope:
+
+- the CLI (`src/`, `bin/`);
+- the generated workflow and the runtime scripts it installs (`templates/`);
+- the agent skill (`skills/dokstage/SKILL.md`), for example if it would lead a coding agent to expose a secret;
+- how all of these handle secrets, logs and the commands they run.
 
 Out of scope: vulnerabilities in the third-party tools Dokstage runs (Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor), in Dokploy, or in GitHub Actions itself; report those to their own projects. Findings that these scanners report in your own repository are not Dokstage vulnerabilities either.
 
-## Hardening notes
+## How Dokstage is hardened
 
-Pipeline actions are pinned to commit SHAs and scanner images to digests, secrets are never passed on command lines, and the log that is emailed is scrubbed of known secret values. Self-hosted runners are the user's responsibility: use them only for private repositories and do not run workflows from untrusted forks on them. See [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md).
+Pipeline actions are pinned to commit SHAs and scanner images to digests, secrets are never passed on command lines, and the emailed log is scrubbed of known secret values. Self-hosted runners are the user's responsibility: use them only for private repositories, and do not run workflows from untrusted forks on them. For the full picture, see [the Dokstage security model](Docs/ARCHITECTURE.md#security-model-secrets-pinning-and-trust).

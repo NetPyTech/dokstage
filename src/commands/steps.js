@@ -12,9 +12,11 @@ export default async function steps({ cwd, io, deps = {} }) {
     return 1;
   }
   try {
-    const list = loadSteps(join(cwd, '.dokstage/steps'));
+    // draft first, so a freshly added step (comments only in run:) still shows where it runs
+    const list = loadSteps(join(cwd, '.dokstage/steps'), { draft: true });
     for (const s of pipelinePlan(list)) io.out(s.step ? `+ ${s.name}  (${s.step.file}, ${KIND[s.step.phase]})\n` : `  ${s.name}\n`);
     if (!list.length) io.out('(none) of your own steps yet: dokstage add <name>\n');
+    loadSteps(join(cwd, '.dokstage/steps')); // what the pipeline itself accepts
     return 0;
   } catch (e) {
     if (!(e instanceof StepFileError)) throw e;

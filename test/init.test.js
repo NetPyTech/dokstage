@@ -299,6 +299,24 @@ test('an app name that exists in two Dokploy environments needs DOKPLOY_ENVIRONM
   assert.equal(b.gh.calls.find((c) => c[1] === 'DOKPLOY_APPLICATION_ID')[2], 'STAGE-ID');
 });
 
+test('an empty answer to the environment question stops init at once', async () => {
+  const s = setup({ flags: { 'skip-runner-check': true } });
+  let asks = 0;
+  s.ctx.deps.createClient = () => ({ getApplicationId: async () => { throw new Error('Application "my-web" exists in more than one environment (production, staging)'); } });
+  s.ctx.io.prompt = async (q, o) => (/Environment/.test(q) ? (asks++, '') : o.default ?? '');
+  assert.equal(await init(s.ctx), 1);
+  assert.equal(asks, 1);
+  assert.match(s.o.err, /No environment given\. Set DOKPLOY_ENVIRONMENT/);
+  assert.equal(existsSync(join(s.cwd, '.github')), false);
+});
+
+test('a Dokploy API error is reported as a failed lookup, not as unreachable', async () => {
+  const s = setup();
+  s.ctx.deps.createClient = () => ({ getApplicationId: async () => { throw new Error('project testing not found'); } });
+  assert.equal(await init(s.ctx), 1);
+  assert.match(s.o.err, /Dokploy lookup failed: project testing not found/);
+});
+
 test('installFiles refuses to write through a symlink that leaves the repository, or onto a symlinked file', async () => {
   const { symlinkSync, mkdtempSync, mkdirSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -423,6 +441,7 @@ test('--skip-github says plainly that no secrets or variables were set', async (
   assert.equal(await init(s.ctx), 0, s.o.err);
   assert.match(s.o.out, /--skip-github/);
   assert.match(s.o.out, /not set|NOT set/i);
+  assert.match(s.o.out, /Set the secret DOKPLOY_APPLICATION_ID to: APP-1\n/);
 });
 
 test('only real GitHub-hosted labels skip the runner check; ubuntu-staging is a custom label', async () => {

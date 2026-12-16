@@ -10,8 +10,9 @@ commands:
   move <name>       change where a step runs; --after=<where>
   steps             show the whole pipeline with your steps in place
   doctor            check config, Dokploy access and runner
-  upgrade           refresh workflow and runtime files
+  upgrade           refresh workflow and runtime files; --force to downgrade to this CLI's version
   dokploy <apps|find|id>   look up Dokploy applications
+  skill             install the dokstage skill for your coding agents
 `;
 
 // Flags each command understands; anything else is rejected so a typo like --dryrun never runs a real init.
@@ -21,15 +22,16 @@ const FLAGS = {
   move: ['after'],
   steps: [],
   doctor: ['on-runner', 'skip-runner-check'],
-  upgrade: [],
+  upgrade: ['force'],
   dokploy: [],
+  skill: [],
 };
 
 // Most positional arguments each command takes (a typo such as `dokstage init staging` must not run a real init).
 // dokploy depends on its sub-command: apps | find <text> | id <project> <app> [environment].
 export function checkArity(command, positional) {
   const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
-  const max = own({ init: 0, steps: 0, doctor: 0, upgrade: 0, add: 1, move: 1 }, command) ?? own({ apps: 1, find: 2, id: 4 }, positional[0]);
+  const max = own({ init: 0, steps: 0, doctor: 0, upgrade: 0, skill: 0, add: 1, move: 1 }, command) ?? own({ apps: 1, find: 2, id: 4 }, positional[0]);
   if (max === undefined) return null;
   const extra = positional.slice(max);
   if (!extra.length) return null;

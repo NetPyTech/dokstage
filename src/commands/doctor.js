@@ -6,6 +6,7 @@ import { StepFileError } from '../../templates/runtime/mini-yaml.mjs';
 import { loadSteps } from '../../templates/runtime/steps.mjs';
 import { createGh, defaultExec, isGithubHostedLabel } from '../lib/github.js';
 import { findBrokenGitlinks, gitlinkFix } from '../lib/git.js';
+import { CLI_VERSION, compareVersions } from './upgrade.js';
 
 const REQUIRED_SECRETS = ['DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID'];
 const REQUIRED_VARIABLES = ['STAGING_BRANCH', 'HEALTH_URL'];
@@ -17,6 +18,11 @@ export async function runChecks({ cwd, env, flags = {}, deps = {} }) {
   const exec = deps.exec ?? defaultExec;
 
   add('dokstage installed', existsSync(join(cwd, '.dokstage/VERSION')) && existsSync(join(cwd, '.github/workflows/dokstage-staging.yml')), 'run: dokstage init');
+  if (existsSync(join(cwd, '.dokstage/VERSION'))) {
+    const installed = readFileSync(join(cwd, '.dokstage/VERSION'), 'utf8').trim();
+    const fix = compareVersions(installed, CLI_VERSION) > 0 ? 'update the CLI (npx dokstage@latest doctor)' : 'run dokstage upgrade';
+    add('installed files match this CLI', installed === CLI_VERSION, `installed ${installed}, this CLI is ${CLI_VERSION}: ${fix}`);
+  }
 
   let repo = null;
   try {

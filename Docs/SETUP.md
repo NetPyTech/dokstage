@@ -1,26 +1,25 @@
 # Dokstage settings reference: secrets, variables and scanners
 
-Look things up here: the commands, every GitHub secret and variable, what blocks a deploy, and rotating the Dokploy API key. Fixes for problems are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+This page is a **reference** for anyone who runs or maintains the Dokstage pipeline: the commands, every GitHub secret and variable, the values `dokstage init` reads, what blocks a deploy, and how to rotate the Dokploy API key. To set Dokstage up for the first time, follow the step-by-step [README](../README.md); for runners (including several repositories on one VM) see the [self-hosted runner guide](RUNNER.md). Error messages and their fixes are in the [troubleshooting guide](TROUBLESHOOTING.md).
 
-This page is a **reference**. To set Dokstage up for the first time, follow the step-by-step [README](../README.md); for runners (including several repositories on one VM) see the [Runner guide](RUNNER.md).
+## What the staging pipeline does
 
-## What you get
-
-Pushing to your staging branch runs: config check, then **every check even if one fails** (Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor, your lint, typecheck and build, your `test` steps). Only when all passed: your `pre-deploy` steps (migrations), a Dokploy deploy that **waits until Dokploy reports done or error**, a health check, your `post-deploy` steps. An email lists every result. See [PIPELINE.md](PIPELINE.md); add steps with `dokstage add` ([STEPS.md](STEPS.md)).
+Pushing to your staging branch runs: config check, then **every check even if one fails** (Gitleaks, TruffleHog, OSV-Scanner, Semgrep, Trivy, zizmor, your lint, typecheck and build, your `test` steps). Only when all passed: your `pre-deploy` steps (migrations), a Dokploy deploy that **waits until Dokploy reports done or error**, a health check, your `post-deploy` steps. An email lists every result. See [how each pipeline stage works](PIPELINE.md); add steps with `dokstage add` ([custom steps guide](STEPS.md)).
 
 ## Commands you will use
 
 | Command | Notes |
 |---|---|
-| `dokstage init` | Run it from the **repository root**: GitHub only reads workflows from the root's `.github/workflows`, so `init` refuses to run from a subfolder. Flags: `--yes` (answers from environment variables), `--dry-run`, `--force`, `--skip-github`, `--skip-runner-check`. It stops before writing anything if `gh` is missing or logged out, there is no `origin` remote, or a Dokploy application is not found. |
-| `dokstage doctor` | Checks secrets, variables (including org-level ones shared with the repo), Dokploy access, the runner and step files. `--skip-runner-check` skips the runner-online check (use it for a larger GitHub-hosted runner label, which is not a self-hosted runner). `--on-runner` also checks Docker for the user running the command; because doctor can only check the machine it runs on, it must run where `gh` is logged in and your repository is cloned. To check Docker for the runner user on a bare VM, run `sudo -iu github-runner docker info` instead. |
+| `dokstage init` | Run it from the **repository root**: GitHub only reads workflows from the root's `.github/workflows`, so `init` refuses to run from a subfolder. Flags: `--yes` takes every answer from environment variables and asks nothing; `--dry-run` lists the files, secrets and variables it would write, then stops before contacting Dokploy (nothing is changed); `--force` overwrites existing pipeline files (normally use `dokstage upgrade` instead); `--skip-github` writes the files but sets no GitHub secrets or variables, and prints the `DOKPLOY_APPLICATION_ID` (one app) or `DOKPLOY_APPS` value (several) to set by hand; `--skip-runner-check` saves the runner label without checking that a registered runner has it. It stops before writing anything if `gh` is missing or logged out, there is no `origin` remote, the runner label matches no runner, or a Dokploy application is not found. |
+| `dokstage doctor` | Checks secrets, variables (including org-level ones shared with the repo), Dokploy access, the runner, step files, and that the installed files match this CLI's version. `--skip-runner-check` skips the runner-online check (use it for a larger GitHub-hosted runner label, which is not a self-hosted runner). `--on-runner` also checks Docker for the user running the command; because doctor can only check the machine it runs on, it must run where `gh` is logged in and your repository is cloned. To check Docker for the runner user on a bare VM, run `sudo -iu github-runner docker info` instead. |
 | `dokstage dokploy apps` / `find <text>` / `id <project> <app> [environment]` | Look up application IDs. If an app name exists in several Dokploy environments, pass the environment: Dokstage never guesses (set `DOKPLOY_ENVIRONMENT` for `init --yes`). |
-| `dokstage upgrade` | Refresh the generated files; never touches `.dokstage/steps/`. |
+| `dokstage upgrade` | Refresh the generated files; never touches `.dokstage/steps/`. Refuses to downgrade files newer than the CLI unless `--force`, and lists `.dokstage/` files no longer shipped (it does not delete them). See [how to upgrade Dokstage](UPGRADING.md). |
+| `dokstage skill` | Install the dokstage skill for coding agents: copies it to `~/.agents/skills/dokstage/` (Codex, Cursor, Copilot, Gemini CLI, OpenCode and others) and `~/.claude/skills/dokstage/` (Claude Code). Run it again after updating Dokstage. |
 | `dokstage add <name>` / `move <name>` / `steps` | Create a step, change where it runs (`--after=<where>` skips the question), and show the whole pipeline. |
 
 Unknown flags are rejected, so a typo such as `--dryrun` can never run a real `init`.
 
-**Easy to get wrong in `init`:** give the Dokploy URL **with its port** (`http://<server-ip>:3000` if you reach it by IP), and give the runner's **label, not its name** ([Runner name or label?](RUNNER.md#runner-name-or-label)).
+**Easy to get wrong in `init`:** give the Dokploy URL **with its port** (`http://<server-ip>:3000` if you reach it by IP), give the runner's **label, not its name** ([Runner name or label?](RUNNER.md#runner-name-or-label)), and turn **Auto Deploy off** for the application in Dokploy, or Dokploy deploys before the checks have run.
 
 ## Secrets and variables
 
@@ -43,11 +42,28 @@ Set by `init` through `gh`, or by hand under **Settings → Secrets and variable
 | `RESEND_FROM_EMAIL` | secret | older name for `MAIL_FROM`; still read |
 | `STAGING_BRANCH` | variable | branch that deploys (default `staging`) |
 | `STAGING_RUNNER` | variable | runner **label**; unset means `ubuntu-latest` |
-| `HEALTH_URL` | variable | URL probed after deploy; must return 2xx |
+| `HEALTH_URL` | variable | URL probed after deploy; must return 2xx (it is tried 30 times, 2 seconds apart) |
 | `DOKPLOY_APPS` | variable | [several apps in one repo](#several-applications-in-one-repo): JSON list of `{name, id, dir, health}`, written by `init`; replaces `DOKPLOY_APPLICATION_ID` and `HEALTH_URL` |
 | `DEPLOY_TIMEOUT_MINUTES` | variable | optional, default 15; must be a positive number; keep it well below the job's 60-minute limit (with several apps it applies to each one) |
 
 The workflow runs on every push; a small `gate` job compares the full ref with `refs/heads/<STAGING_BRANCH>` (GitHub does not allow variables in the `on:` trigger). On other branches the `staging` job shows as skipped, and an unset `STAGING_BRANCH` fails the gate with a message. A missing required value fails the first stage and names it.
+
+## Every value init reads
+
+`init` asks for these. Set one as an environment variable before running `init` and it becomes the default answer. With `--yes` nothing is asked. **Always set** `DOKPLOY_URL`, `DOKPLOY_API_KEY` and `DOKPLOY_PROJECT` (secrets cannot be read back, and the project is not saved), plus `DOKPLOY_APP` for a single application. **On the first run also set** `HEALTH_URL` (one app), or `DOKPLOY_APP` with `HEALTH_URL_<NAME>` for each app (several). **On a re-run**, saved variables are reused: `HEALTH_URL`, `STAGING_BRANCH`, `STAGING_RUNNER`, and the list of several apps with their folders and health URLs.
+
+`init` never sets `DEPLOY_TIMEOUT_MINUTES` (default 15); set it yourself when deploys take longer: `gh variable set DEPLOY_TIMEOUT_MINUTES --body 20`.
+
+| Environment variable | Needed | Saved in GitHub as | Default | Notes |
+|---|---|---|---|---|
+| `DOKPLOY_URL`, `DOKPLOY_API_KEY` | yes | secrets | | the URL with its port if it has one (`http://<server-ip>:3000`); the key from Dokploy: Settings → Profile → API/CLI |
+| `DOKPLOY_PROJECT`, `DOKPLOY_ENVIRONMENT` | the project: yes; the environment: only when an app name is in several Dokploy environments | not saved (used to find the app) | | exactly as in Dokploy; `init` never guesses the environment |
+| `DOKPLOY_APP` | yes | secret `DOKPLOY_APPLICATION_ID` (one app) or variable `DOKPLOY_APPS` (several) | | several apps: comma separated; a comma inside a name is `\,` |
+| `HEALTH_URL` | one app only | variable | | must answer 2xx |
+| `STAGING_BRANCH`, `STAGING_RUNNER` | no | variables | `staging`, `ubuntu-latest` | the runner **label**, not its name |
+| `APP_DIR_<NAME>`, `HEALTH_URL_<NAME>` | several apps; the health URL is always required (a URL or `none`) | part of `DOKPLOY_APPS` | folder: one with the app's name, else `.` | `<NAME>`: the app name in capitals, other characters as `_` (`worker-1` → `WORKER_1`); health: a URL or `none` |
+| `MAIL_PROVIDER` | no | variable | `resend` if only `RESEND_API_KEY` is set | `resend`, `gmail`, `smtp` or `none`; unset leaves email as it is |
+| `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_TO`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | only what the chosen service needs ([email setup for each service](EMAIL.md)) | `SMTP_HOST`, `SMTP_PORT`: variables; the rest: secrets | `SMTP_PORT` 587; `gmail` sends from the `SMTP_USER` address | `RESEND_FROM_EMAIL` and `RESEND_TO_EMAILS`: older names for `MAIL_FROM` and `MAIL_TO`, read for `resend` only |
 
 ## Several applications in one repo
 
@@ -86,7 +102,7 @@ The application IDs are stored in `DOKPLOY_APPS`, a variable, so unlike `DOKPLOY
 - Lint, typecheck and build run at the root and then in each app's folder. A folder listed as a root workspace is not installed twice. A folder with nothing to check gets a warning.
 - Your [step files](STEPS.md) run from the repository root, once per push, not once per app. Use `cd backend` inside a step for one app.
 - The apps deploy **one at a time, in the order you listed them**, so put the backend first. The first failed deploy stops the rest.
-- When all have deployed, every app with a health URL is checked, including after one of them fails.
+- When all have deployed, every app with a health URL is checked, even if an earlier app's health check fails.
 - The email has one line per app: `deployed`, `failed`, `skipped` or `unfinished`, and `healthy` or `unhealthy`.
 
 ### Limits
@@ -105,7 +121,7 @@ Run `dokstage init` again with the full list. It offers the saved names, folders
 
 ## Scanners: what blocks a deploy
 
-Every finding blocks. To accept one, record it in the repository:
+Every finding at the level shown below blocks the deploy. To accept one, record it in the repository:
 
 | Stage | Tool | Ignore a finding with |
 |---|---|---|
@@ -115,13 +131,13 @@ Every finding blocks. To accept one, record it in the repository:
 | Code | Semgrep `p/default`, ERROR severity (WARNING/INFO are only listed) | a `# nosemgrep` comment or `.semgrepignore` |
 | Dockerfile, compose, IaC | Trivy `config`, HIGH and CRITICAL | `.trivyignore` |
 
-A scanner whose **tool failed to run** (Docker missing or unable to pull the image, a crash, a rejected flag) also fails, and the log says it is not a scan result. OSV-Scanner exiting 128 means "no lockfiles, nothing to scan" and passes. Actions are pinned to commit SHAs and images to digests (`templates/versions.json`); never pin Trivy to 0.69.4, which was compromised in March 2026.
+A scanner whose **tool failed to run** (Docker missing or unable to pull the image, a crash, a rejected flag) also fails, and the log says it is not a scan result. OSV-Scanner exiting 128 means "no lockfiles, nothing to scan" and passes. Every action is pinned to a commit SHA and every scanner image to a digest in the generated workflow, so a moved tag cannot change what runs ([why pins matter](ARCHITECTURE.md#security-model-secrets-pinning-and-trust)).
 
 Lint, typecheck and build use what the repo defines: dependencies are installed with the project's package manager (pnpm or yarn through corepack, otherwise npm), then `npm run lint`, the project's own `node_modules/.bin/tsc`, and `npm run build`; Python projects get ruff. With no lint script it falls back to a pinned oxlint (Node) or ruff. If `tsconfig.json` exists but TypeScript is not installed, the typecheck is skipped with a warning (it never runs `npx tsc`). mypy is not run by default; add it as a `test` step.
 
 ## Steps: tests, migrations, anything else
 
-`dokstage add test|migrate|seed|e2e|smoke|<name>` creates `.dokstage/steps/<name>.yml`; edit `run:` and commit. Positions, format, limits and examples: [STEPS.md](STEPS.md). Two cautions: migrations run **from the CI runner**, so it must reach your staging database; and all repository secrets exist in the step-runner process (a step only receives the ones it declares), so treat step files as trusted code.
+`dokstage add test|migrate|seed|e2e|smoke|<name>` creates `.dokstage/steps/<name>.yml`; edit `run:` and commit. Positions, format, limits and examples: [custom steps guide](STEPS.md). Two cautions: migrations run **from the CI runner**, so it must reach your staging database; and all repository secrets exist in the step-runner process (a step only receives the ones it declares), so treat step files as trusted code.
 
 ## Rotating the Dokploy API key
 
@@ -129,4 +145,4 @@ Create a new key in Dokploy and save it with `gh secret set DOKPLOY_API_KEY`, th
 
 ## Troubleshooting
 
-Symptoms and fixes, in the order you meet them: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+Symptoms and fixes, in the order you meet them: [Dokstage troubleshooting guide](TROUBLESHOOTING.md).

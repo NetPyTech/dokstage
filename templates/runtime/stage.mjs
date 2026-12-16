@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stateDir } from './state-dir.mjs';
 
-export const USAGE = 'usage: node .dokstage/stage.mjs "<stage name>" [--scan] [--ok-exit=<codes>] [--findings-exit=<code>] [--hide=<regex>] -- <command> [args...]';
+export const USAGE = 'usage: node .dokstage/stage.mjs "<stage name>" [--scan] [--ok-exit=<codes>] [--findings-exit=<codes>] [--hide=<regex>] -- <command> [args...]';
 
 // One line per finished command; the email is built from these.
 export const recordsFile = (tempDir) => join(tempDir, 'stages.jsonl');
@@ -51,7 +51,8 @@ export function parseStageArgs(argv) {
   const [cmd, ...args] = argv.slice(sep + 1);
   const okExit = (flags.find((f) => f.startsWith('--ok-exit='))?.slice(10) ?? '').split(',').filter(Boolean).map(Number).filter(Number.isInteger);
   const fe = flags.find((f) => f.startsWith('--findings-exit='))?.slice(16);
-  const findingsExit = fe !== undefined && Number.isInteger(Number(fe)) ? Number(fe) : undefined;
+  const feList = (fe ?? '').split(',').filter(Boolean).map(Number).filter(Number.isInteger);
+  const findingsExit = feList.length ? feList : undefined;
   return { name, scan: flags.includes('--scan'), okExit, findingsExit, hide: flags.find((f) => f.startsWith('--hide='))?.slice(7), cmd, args };
 }
 
@@ -110,13 +111,13 @@ export function runStage(name, cmd, args, { tempDir, id = name, env, scan = fals
       for (const f of filters) f.flush();
       let code = status;
       // An allow-listed code means "nothing to scan" (OSV exits 128 without lockfiles). For a scanner, any code other
-      // than the findings code (1; Trivy is run with 3 because it also exits 1 on a crash) means the tool did not run.
+      // than a findings code (default 1; others where the tool also exits 1 on a crash, e.g. Trivy 3, zizmor 11-14) means the tool did not run.
       if (okExit.includes(code)) {
         const msg = `\n${name}: nothing to scan (exit ${code})\n`;
         code = 0;
         append(msg);
         say(msg);
-      } else if (scan && code !== 0 && code !== findingsExit) {
+      } else if (scan && code !== 0 && ![findingsExit].flat().includes(code)) {
         const msg = `\n✖ ${name}: the tool failed to run (exit ${code}); this is not a scan result\n`;
         append(msg);
         say(msg);

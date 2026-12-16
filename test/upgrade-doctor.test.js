@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { makeRepo } from './helpers.js';
 import { createGh } from '../src/lib/github.js';
 import { buildBundle, installFiles } from '../src/lib/templates.js';
-import upgrade from '../src/commands/upgrade.js';
+import upgrade, { CLI_VERSION, compareVersions } from '../src/commands/upgrade.js';
 import doctor from '../src/commands/doctor.js';
 
 const WF = '.github/workflows/dokstage-staging.yml';
@@ -33,6 +33,35 @@ test('upgrade replaces an edited workflow and leaves user step files byte-for-by
   assert.equal(await upgrade(c), 0);
   assert.notEqual(readFileSync(join(cwd, WF), 'utf8'), 'edited');
   assert.equal(readFileSync(join(cwd, '.dokstage/steps/mine.yml'), 'utf8'), stepText);
+});
+
+test('compareVersions orders dotted numbers and gives null for anything else', () => {
+  assert.ok(compareVersions('0.10.0', '0.9.1') > 0);
+  assert.ok(compareVersions('0.3', '0.3.1') < 0);
+  assert.equal(compareVersions('1.2.0\n', '1.2'), 0);
+  assert.equal(compareVersions('1.0.0-beta', '0.3.0'), null);
+});
+
+test('upgrade refuses to downgrade files from a newer dokstage unless --force', async () => {
+  const cwd = installed();
+  writeFileSync(join(cwd, '.dokstage/VERSION'), '99.0.0\n');
+  writeFileSync(join(cwd, WF), 'edited');
+  const a = mkctx(cwd);
+  assert.equal(await upgrade(a.c), 1);
+  assert.match(a.o.err, new RegExp(`dokstage 99\\.0\\.0.*this CLI is ${CLI_VERSION.replace(/\./g, '\\.')}.*npx dokstage@latest upgrade.*--force`));
+  assert.equal(readFileSync(join(cwd, WF), 'utf8'), 'edited');
+  const b = mkctx(cwd, { flags: { force: true } });
+  assert.equal(await upgrade(b.c), 0, b.o.err);
+  assert.equal(readFileSync(join(cwd, '.dokstage/VERSION'), 'utf8').trim(), CLI_VERSION);
+});
+
+test('upgrade notes runtime files dokstage no longer ships, and keeps them', async () => {
+  const cwd = installed({ '.dokstage/old-helper.mjs': 'x', '.dokstage/steps/t.yml': 'phase: test\nrun: |\n  echo ok\n' });
+  const { o, c } = mkctx(cwd);
+  assert.equal(await upgrade(c), 0);
+  assert.match(o.out, /note: dokstage no longer uses \.dokstage\/old-helper\.mjs; delete it unless you added it yourself/);
+  assert.doesNotMatch(o.out, /no longer uses \.dokstage\/(VERSION|steps)/);
+  assert.ok(existsSync(join(cwd, '.dokstage/old-helper.mjs')));
 });
 
 test('createGh list helpers parse names and values', () => {
@@ -145,4 +174,20 @@ test('doctor --skip-runner-check does not fail a larger GitHub-hosted runner lab
   const skipped = doctorCtx(installed(), gh);
   skipped.c.flags = { 'skip-runner-check': true };
   assert.equal(await doctor(skipped.c), 0, skipped.o.out);
+});
+
+test('doctor fails when the installed files are from another dokstage version, and says which way to fix it', async () => {
+  const older = installed();
+  writeFileSync(join(older, '.dokstage/VERSION'), '0.0.1\n');
+  const a = doctorCtx(older, fakeGh());
+  assert.equal(await doctor(a.c), 1);
+  assert.match(a.o.out, new RegExp(`FAIL installed files match this CLI - installed 0\\.0\\.1, this CLI is ${CLI_VERSION.replace(/\./g, '\\.')}: run dokstage upgrade`));
+  const newer = installed();
+  writeFileSync(join(newer, '.dokstage/VERSION'), '99.0.0\n');
+  const b = doctorCtx(newer, fakeGh());
+  assert.equal(await doctor(b.c), 1);
+  assert.match(b.o.out, /FAIL installed files match this CLI - installed 99\.0\.0, this CLI is .*: update the CLI \(npx dokstage@latest doctor\)/);
+  const same = doctorCtx(installed(), fakeGh());
+  await doctor(same.c);
+  assert.match(same.o.out, /ok {3}installed files match this CLI\n/);
 });
