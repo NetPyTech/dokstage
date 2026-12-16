@@ -28,6 +28,8 @@ The phase is stored in the file, so it is easy to see and change. `add` picks it
 | `seed`, `smoke` | `post-deploy` | after the health check | marks the run failed; the deploy is not undone |
 | anything else | `test` | before the deploy | stops the run |
 
+Steps run from the repository root, once per push. In a repository with [several applications](SETUP.md#several-applications-in-one-repo), `cd` into the app's folder first, for example `cd backend && npm test`.
+
 Within a phase, steps run in filename order. Across phases the order is always `test`, `pre-deploy`, `post-deploy`.
 
 ## File format

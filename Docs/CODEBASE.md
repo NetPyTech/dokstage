@@ -26,7 +26,7 @@ dokstage/
 │   ├── runtime/                 scripts that run in CI (vendored into .dokstage/)
 │   │   ├── dokploy.mjs  mini-yaml.mjs  steps.mjs  run-steps.mjs
 │   │   ├── wait-deploy.mjs  health-check.mjs  stage.mjs  notify.mjs  lint-build.sh
-│   │   ├── gitleaks-config.mjs  state-dir.mjs  config-check.mjs
+│   │   ├── gitleaks-config.mjs  state-dir.mjs  config-check.mjs  apps.mjs
 │   ├── steps/                   starting points for `dokstage add`: test.yml, e2e.yml, migrate.yml, seed.yml, smoke.yml, generic.yml
 │   └── versions.json            every pinned action SHA, image digest and tool version
 ├── test/                        node:test suites (see below)
@@ -77,8 +77,9 @@ dokstage/
 | `mini-yaml.mjs` | `StepFileError`, `parseStepYaml` | Parser for the restricted step-file YAML subset |
 | `steps.mjs` | `PHASES`, `loadSteps`, `runPhase` | Load, validate and order step files; run one phase |
 | `run-steps.mjs` | `main` | Entry for `--phase=<p>`; reads `DOKSTAGE_SECRETS` JSON |
-| `wait-deploy.mjs` | `runWaitDeploy` | Snapshot ids, deploy, poll |
-| `health-check.mjs` | `checkHealth`, `runHealth` | Retrying probe of `HEALTH_URL` |
+| `apps.mjs` | `parseApps`, `isWorkspaceMember`, `readResults`, `writeResults`, `isHttpUrl` | The `DOKPLOY_APPS` list (several apps in one repo) and each app's outcome for the email |
+| `wait-deploy.mjs` | `runWaitDeploy` | Snapshot ids, deploy, poll; one app after another when there is a list |
+| `health-check.mjs` | `checkHealth`, `runHealth` | Retrying probe of `HEALTH_URL`, or of each app's health URL |
 | `stage.mjs` | `runStage` | Run one command, stream and capture output, record failures, `--soft` handling |
 | `notify.mjs` | `parseRecipients`, `buildEmail`, `sendEmail`, `resolveMail`, `runNotify` | Email report; picks the provider (Resend, Gmail, SMTP) from `MAIL_PROVIDER` |
 | `smtp.mjs` | `sendSmtp`, `buildMime`, `addressOf` | Dependency-free SMTP client (TLS or STARTTLS, AUTH PLAIN/LOGIN) and MIME builder |
@@ -112,6 +113,8 @@ These files must stay self-contained: they import only each other and Node built
 | `review-fixes.test.js` | regression tests for issues found in review |
 | `gitleaks-config.test.js` | the Gitleaks config built at run time: your `.gitleaks.toml` kept, the Dokstage rule added once; catches real-looking keys (needs the `gitleaks` binary, set `GITLEAKS_BIN`) |
 | `git-lib.test.js` | nested repositories (gitlinks with no `.gitmodules` entry): the helper, `doctor` and `init` |
+| `multi-app.test.js` | several applications: the list, deploy order, health, email, `init`, `doctor`, lint and build per folder |
+| `multi-app-pipeline.test.js` | the installed pipeline end to end against a fake Dokploy: the workflow's own commands and env, one app and several |
 | `lint-build.test.js` | the lint, typecheck and build stage: never runs `npx tsc` |
 | `lint-build-pm.test.js` | the lint and build stage installs with pnpm, yarn or npm to match the lockfile |
 | `docs-structure.test.js` | README order and links, doc titles, runner and uninstall docs, logo and diagrams |

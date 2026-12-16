@@ -1,6 +1,6 @@
 {
   "name": "dokstage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Add a staging CI/CD pipeline for Dokploy to any GitHub repo: secret and vulnerability scans, deploy-and-wait, health check and email report",
   "keywords": [
     "dokploy",

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
-import { isHttpUrl } from './config-check.mjs';
+import { isHttpUrl, parseApps, readResults, writeResults } from './apps.mjs';
+import { stateDir } from './state-dir.mjs';
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -21,7 +22,27 @@ export async function checkHealth({ url, fetchImpl = fetch, attempts = 30, inter
   return false;
 }
 
+// Every app is already deployed by now, so check them all instead of stopping at the first bad one.
 export async function runHealth(env, { log = console.log, ...opts } = {}) {
+  const apps = parseApps(env);
+  if (!apps) return checkOne(env, { log, ...opts });
+  const results = readResults(stateDir(env));
+  let code = 0;
+  for (const { name, health } of apps) {
+    if (!health) {
+      log(`${name}: no health URL, not checked`);
+      continue;
+    }
+    const failed = await checkOne({ HEALTH_URL: health }, { log, ...opts });
+    const row = results.find((r) => r.name === name);
+    if (row) row.health = failed ? 'unhealthy' : 'healthy';
+    writeResults(stateDir(env), results); // now, so a job cancelled during a later app still reports this one
+    code ||= failed;
+  }
+  return code;
+}
+
+async function checkOne(env, { log, ...opts }) {
   if (!env.HEALTH_URL) {
     log('Missing HEALTH_URL (set the repository variable HEALTH_URL to your staging health endpoint)');
     return 1;

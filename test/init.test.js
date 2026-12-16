@@ -77,6 +77,7 @@ function setup({ flags = { yes: true }, env = ENV, ready = true, appId = 'APP-1'
     setSecret(repo, n, v) { this.calls.push(['secret', n, v]); },
     setVariable(repo, n, v) { this.calls.push(['var', n, v]); },
     deleteSecret(repo, n) { this.calls.push(['delete', n]); },
+    deleteVariable() {},
   };
   const o = { out: '', err: '' };
   const ctx = {

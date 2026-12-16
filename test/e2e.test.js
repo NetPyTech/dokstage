@@ -30,7 +30,7 @@ test('init > add > steps > upgrade works end to end and hardcodes nothing', asyn
   const o = { out: '', err: '' };
   const io = { out: (s) => (o.out += s), err: (s) => (o.err += s) };
   const deps = {
-    gh: { assertReady: () => ({ repo: 'acme/web' }), setSecret() {}, deleteSecret() {}, setVariable() {} },
+    gh: { assertReady: () => ({ repo: 'acme/web' }), setSecret() {}, deleteSecret() {}, setVariable() {}, deleteVariable() {} },
     createClient: () => ({ getApplicationId: async () => 'APP-1' }),
   };
 

@@ -21,6 +21,8 @@ Every run of the Dokstage pipeline can end with an HTML email: the status, the r
 
 Passwords, keys and addresses are GitHub **secrets**. The service name, host and port are not sensitive, so they are **variables**: as secrets, GitHub would hide words like `smtp` and `587` everywhere in the job log, including the diagnostics below. The workflow's Notify step hands them all to `.dokstage/notify.mjs`.
 
+With [several applications](SETUP.md#several-applications-in-one-repo), the report also has an **Apps** part: one line per app with its deploy result (`deployed`, `failed`, `skipped`, `unfinished`) and, after the health check, `healthy` or `unhealthy`.
+
 ## Resend
 
 1. Create an API key in the Resend dashboard and verify the domain (or address) you send from.

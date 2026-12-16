@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 // Verifies the repository secrets/variables the pipeline needs before any scanner runs.
+import { rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { isHttpUrl, parseApps, resultsFile } from './apps.mjs';
+import { stateDir } from './state-dir.mjs';
 
-export function isHttpUrl(value) {
-  try {
-    return /^https?:$/.test(new URL(value).protocol);
-  } catch {
-    return false;
-  }
-}
+export { isHttpUrl };
 
 export function checkConfig(env) {
   const errors = [];
@@ -17,10 +14,17 @@ export function checkConfig(env) {
     if (!env[name]) errors.push(`Missing ${name} - ${hint}`);
   };
   need('STAGING_BRANCH', 'repository variable; the branch that deploys to staging');
-  need('HEALTH_URL', 'repository variable; URL probed after deploy');
+  const multi = !!String(env.DOKPLOY_APPS ?? '').trim();
+  if (multi) {
+    try {
+      parseApps(env);
+    } catch (e) {
+      errors.push(e.message);
+    }
+  } else need('HEALTH_URL', 'repository variable; URL probed after deploy');
   need('DOKPLOY_URL', 'repository secret; your Dokploy base URL');
   need('DOKPLOY_API_KEY', 'repository secret; Dokploy > Settings > Profile > API/CLI');
-  need('DOKPLOY_APPLICATION_ID', 'repository secret; run: npx dokstage dokploy id <project> <app>');
+  if (!multi) need('DOKPLOY_APPLICATION_ID', 'repository secret; run: npx dokstage dokploy id <project> <app>');
   // HEALTH_URL is a plain variable and safe to echo; DOKPLOY_URL is a secret and this message is emailed, so it is not.
   if (env.HEALTH_URL && !isHttpUrl(env.HEALTH_URL)) errors.push(`HEALTH_URL must be a full http:// or https:// URL (got "${env.HEALTH_URL}")`);
   if (env.DOKPLOY_URL && !isHttpUrl(env.DOKPLOY_URL)) errors.push('DOKPLOY_URL must be a full http:// or https:// URL (the value is not shown because it is a secret)');
@@ -38,5 +42,6 @@ export function runConfigCheck(env, log = console.log) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  rmSync(resultsFile(stateDir(process.env)), { force: true }); // never email an earlier run's app list
   process.exit(runConfigCheck(process.env));
 }

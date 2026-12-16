@@ -53,10 +53,12 @@ sequenceDiagram
   G-->>S: run only if branch == STAGING_BRANCH
   S->>S: config check, scans, lint/build
   S->>S: steps: test, pre-deploy
-  S->>D: list deployments (remember their ids)
-  S->>D: application.deploy
-  loop until a NEW deployment is done/error
-    S->>D: deployment.all
+  loop each application (one, or the DOKPLOY_APPS list in order)
+    S->>D: list deployments (remember their ids)
+    S->>D: application.deploy
+    loop until a NEW deployment is done/error
+      S->>D: deployment.all
+    end
   end
   S->>S: health check, steps: post-deploy
   S->>S: notify (always)
@@ -72,6 +74,7 @@ Each stage (except the final Notify step) is run through `stage.mjs`, which stre
 | Vendor the runtime scripts into `.dokstage/` | The runner needs no access to a private package or repo at run time | Scripts are copied into every repo and refreshed by `upgrade` |
 | Zero runtime dependencies, Node 18+ | Nothing to audit or break; works with built-in `fetch` and `node:test` | Small hand-written helpers (argument parsing, a restricted YAML parser) |
 | Everything from secrets and variables, nothing in the workflow | Safe to commit, same workflow for every repo | `init` or manual setup is required before the first run |
+| Several apps are a list in one variable (`DOKPLOY_APPS`), deployed by one job | No app names or URLs in the repo, one scan and one email, and a fixed order (backend first) | Every push redeploys all; no parallel deploys; the application IDs are not masked in logs |
 | `gate` job plus `staging` job | GitHub forbids variables in `on:`; one `if:` would skip silently when `STAGING_BRANCH` is unset | One tiny hosted-runner job per push on every branch |
 | Deploy waits for a **new** deployment id | `deployment.all` also returns old finished deployments; an old `done` must never count | One extra API call before the deploy |
 | Step files read at run time by one runner script | Adding a step needs no workflow edit | Shell commands only, restricted YAML subset, all secrets present in that process |
@@ -104,4 +107,4 @@ Each stage (except the final Notify step) is run through `stage.mjs`, which stre
 
 ## Failure behaviour
 
-A stage failure stops the job, records the failed stage name, and still runs the notify step. These never fail silently: a missing secret or variable, an unset `STAGING_BRANCH`, a malformed or empty step file, a missing declared step secret, an invalid `DEPLOY_TIMEOUT_MINUTES`, a deploy that never produces a new deployment, a hung request. These deliberately do not fail the run: a soft scanner stage in `warn` mode, a `required: false` step, and a failed email send.
+A stage failure stops the job, records the failed stage name, and still runs the notify step. With several apps, a failed deploy also leaves the later apps undeployed (the email lists each one), and a broken `DOKPLOY_APPS` fails the first stage before anything is deployed. These never fail silently: a missing secret or variable, an unset `STAGING_BRANCH`, a malformed or empty step file, a missing declared step secret, an invalid `DEPLOY_TIMEOUT_MINUTES`, a deploy that never produces a new deployment, a hung request. These deliberately do not fail the run: a soft scanner stage in `warn` mode, a `required: false` step, and a failed email send.
