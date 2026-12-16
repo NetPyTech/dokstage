@@ -60,9 +60,11 @@ Work test-first: write the failing test, watch it fail for the right reason, mak
 3. Document it in [STEPS.md](STEPS.md).
 
 **Add or change a pipeline stage**
-1. Edit `templates/workflow/dokstage-staging.yml`. Pass values through `env:`, never `${{ }}` inside `run:`. Run the command through `stage.mjs` so failures are recorded; add `--soft` only for scanners controlled by `SCAN_MODE`.
+1. Edit `templates/workflow/dokstage-staging.yml`. Pass values through `env:`, never `${{ }}` inside `run:`. Run the command through `stage.mjs` so failures are recorded; add `--scan` for scanners. A check needs the `!cancelled()` condition, and `steps.mjs` lists the stage names in order.
 2. Put any new action, image or tool version in `templates/versions.json` and use a `{{action:}}`, `{{image:}}` or `{{tool:}}` placeholder.
 3. Add the stage name to `test/workflow.test.js` and describe it in [PIPELINE.md](PIPELINE.md).
+
+**Add a position for steps**: add it to `POSITIONS` (and `BUILTIN`) in `templates/runtime/steps.mjs`, add its `run-steps.mjs --after=<id>` step to the workflow in the same order, and add the row to [STEPS.md](STEPS.md#where-a-step-runs). `test/run-all.test.js` checks that the two lists match.
 
 **Add a runtime script**: put it in `templates/runtime/`. It is copied into target repos automatically (`buildBundle` lists the directory), so it may import only sibling runtime files and Node built-ins. Export its logic as functions and run only when executed directly.
 

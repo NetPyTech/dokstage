@@ -46,10 +46,10 @@ jobs:
           package-manager-cache: false
 
       - name: Config check
+        id: config
         env:
           STAGING_BRANCH: ${{ vars.STAGING_BRANCH }}
           HEALTH_URL: ${{ vars.HEALTH_URL }}
-          SCAN_MODE: ${{ vars.SCAN_MODE }}
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           DOKPLOY_APPLICATION_ID: ${{ secrets.DOKPLOY_APPLICATION_ID }}
@@ -57,46 +57,67 @@ jobs:
         run: |
           node .dokstage/stage.mjs "Config check" -- node .dokstage/config-check.mjs
 
+      - name: "Steps after config check"
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
+        env:
+          DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
+        run: |
+          node .dokstage/run-steps.mjs --after=config-check
+
       - name: Secrets scan (Gitleaks)
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
           node .dokstage/stage.mjs "Secrets scan (Gitleaks)" -- node .dokstage/gitleaks-config.mjs
           node .dokstage/stage.mjs "Secrets scan (Gitleaks)" -- docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/dokstage/gitleaks.toml:/dokstage/gitleaks.toml:ro" -w /repo {{image:gitleaks}} git -v --redact --no-banner --config /dokstage/gitleaks.toml /repo
 
       - name: Secrets scan (TruffleHog)
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
           EXCLUDE=""
           if [ -f .trufflehogignore ]; then EXCLUDE="--exclude-paths=/pwd/.trufflehogignore"; fi
           node .dokstage/stage.mjs "Secrets scan (TruffleHog)" --hide='^\s*(Raw result|RawV2|Raw):' -- docker run --rm -v "$PWD:/pwd:ro" {{image:trufflehog}} filesystem /pwd $EXCLUDE --only-verified --no-update --fail
 
-      - name: Dependency scan
+      - name: "Steps after secrets scans"
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
-          SCAN_MODE: ${{ vars.SCAN_MODE }}
+          DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/stage.mjs "Dependency scan (OSV-Scanner)" --soft --ok-exit=128 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:osv-scanner}} scan source -r /src
+          node .dokstage/run-steps.mjs --after=secrets-scan
+
+      - name: Dependency scan
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
+        run: |
+          node .dokstage/stage.mjs "Dependency scan (OSV-Scanner)" --scan --ok-exit=128 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:osv-scanner}} scan source -r /src
 
       - name: Semgrep report
-        env:
-          SCAN_MODE: ${{ vars.SCAN_MODE }}
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "Semgrep report (WARNING/INFO, not blocking)" --soft -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --severity=WARNING --severity=INFO /src
+          node .dokstage/stage.mjs "Semgrep report (WARNING/INFO, not blocking)" --scan -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --severity=WARNING --severity=INFO /src
 
       - name: SAST
-        env:
-          SCAN_MODE: ${{ vars.SCAN_MODE }}
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "SAST (Semgrep)" --soft -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --error --severity=ERROR /src
+          node .dokstage/stage.mjs "SAST (Semgrep)" --scan -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:semgrep}} semgrep scan --config p/default --metrics=off --error --severity=ERROR /src
 
       - name: Docker/IaC scan
-        env:
-          SCAN_MODE: ${{ vars.SCAN_MODE }}
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          node .dokstage/stage.mjs "Docker/IaC scan (Trivy)" --soft --findings-exit=3 -- docker run --rm -v "$PWD:/src:ro" {{image:trivy}} config --exit-code 3 --severity HIGH,CRITICAL /src
+          node .dokstage/stage.mjs "Docker/IaC scan (Trivy)" --scan --findings-exit=3 -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:trivy}} config --exit-code 3 --severity HIGH,CRITICAL /src
 
       - name: Workflow security
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
           node .dokstage/stage.mjs "Workflow security (zizmor)" -- docker run --rm -v "$PWD:/src:ro" -w /src {{image:zizmor}} --offline .
 
+      - name: "Steps after security scans"
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
+        env:
+          DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
+        run: |
+          node .dokstage/run-steps.mjs --after=security-scans
+
       - name: Lint, typecheck and build
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
           OXLINT_VERSION: {{tool:oxlint}}
           RUFF_VERSION: {{tool:ruff}}
@@ -104,17 +125,19 @@ jobs:
         run: |
           node .dokstage/stage.mjs "Lint, typecheck and build" -- bash .dokstage/lint-build.sh
 
-      - name: "Steps: test"
+      - name: "Steps after lint and build"
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/stage.mjs "Steps: test" -- node .dokstage/run-steps.mjs --phase=test
+          node .dokstage/run-steps.mjs --after=lint-build
 
-      - name: "Steps: pre-deploy"
+      # From here on: only when everything above passed.
+      - name: "Steps after all checks"
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/stage.mjs "Steps: pre-deploy" -- node .dokstage/run-steps.mjs --phase=pre-deploy
+          node .dokstage/run-steps.mjs --after=checks
 
       - name: Dokploy deploy
         env:
@@ -126,6 +149,12 @@ jobs:
         run: |
           node .dokstage/stage.mjs "Dokploy deploy" -- node .dokstage/wait-deploy.mjs
 
+      - name: "Steps after deploy"
+        env:
+          DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
+        run: |
+          node .dokstage/run-steps.mjs --after=deploy
+
       - name: Health check
         env:
           HEALTH_URL: ${{ vars.HEALTH_URL }}
@@ -133,11 +162,11 @@ jobs:
         run: |
           node .dokstage/stage.mjs "Health check" -- node .dokstage/health-check.mjs
 
-      - name: "Steps: post-deploy"
+      - name: "Steps after health check"
         env:
           DOKSTAGE_SECRETS: ${{ toJSON(secrets) }} # zizmor: ignore[overprovisioned-secrets] deliberate, see Docs/ARCHITECTURE.md
         run: |
-          node .dokstage/stage.mjs "Steps: post-deploy" -- node .dokstage/run-steps.mjs --phase=post-deploy
+          node .dokstage/run-steps.mjs --after=health-check
 
       - name: Notify
         if: always()

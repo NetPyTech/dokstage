@@ -1,6 +1,6 @@
 # Email reports for Dokstage: Resend, Gmail and any SMTP server
 
-Every run of the Dokstage pipeline can end with an HTML email: the status, the repository, branch and commit, and for a failure the failed stage with the last 60 log lines and the full log attached. Email is optional. A send that fails is only a `::warning::` in the Notify step: it never turns a good deploy red.
+Every run of the Dokstage pipeline can end with an HTML email: the status, the repository, branch and commit, the result of every stage and step, and for a failure the error output of each one that failed. Email is optional. A send that fails is only a `::warning::` in the Notify step: it never turns a good deploy red.
 
 `dokstage init` asks **Email reports through resend, gmail, smtp or none**, then asks only the questions for that service. A blank answer leaves the email settings as they are; `none` switches email off.
 
@@ -15,13 +15,16 @@ Every run of the Dokstage pipeline can end with an HTML email: the status, the r
 
 - **Three states**, each with its own colour, subject and headline: `✅ [PASSED]`, `🚨 [FAILED]` and `⚠️ [CANCELLED]` (a job that was cancelled or timed out).
 - **At a glance:** a status badge, a one-line headline (for example "The staging pipeline failed at Dokploy deploy"), then repository, branch, commit (linked, with its message) and author.
-- **For a failure:** the failed stage in a highlighted box and the last 60 lines of output, readable (terminal colour codes are removed). The full log is attached as `stage.log`.
+- **Every stage and step**, marked passed (✓), failed (✕) or not run (–), so you see all problems of one push together.
+- **For a failure:** the failed stages in a highlighted box and the last lines of each (60 for one failure, 40 each for several), with terminal colour codes removed. Their full output is attached as `stage.log`.
 - **One button** opens the workflow run.
 - **Everywhere:** light and dark mode, a layout that fits a phone, a short preview line in the inbox list, and a plain-text copy for mail programs that do not show HTML. Nothing is loaded from the internet, so there are no tracking pixels and no blocked images.
 
 Passwords, keys and addresses are GitHub **secrets**. The service name, host and port are not sensitive, so they are **variables**: as secrets, GitHub would hide words like `smtp` and `587` everywhere in the job log, including the diagnostics below. The workflow's Notify step hands them all to `.dokstage/notify.mjs`.
 
 With [several applications](SETUP.md#several-applications-in-one-repo), the report also has an **Apps** part: one line per app with its deploy result (`deployed`, `failed`, `skipped`, `unfinished`) and, after the health check, `healthy` or `unhealthy`.
+
+**Source code is left out.** Scanners and linters quote the lines they flag, which can contain a hardcoded secret, so the email replaces those lines with `[source lines not emailed]`. If a secrets scan fails, only the secrets scanners' output (which hides the secret) is emailed. The full output is in the workflow run. This lowers the risk but cannot remove it: a tool can still repeat a value in an ordinary message.
 
 ## Resend
 

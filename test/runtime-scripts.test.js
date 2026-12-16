@@ -51,23 +51,14 @@ test('runHealth exits 1 naming HEALTH_URL when it is unset', async () => {
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'stage-'));
 
-test('runStage records failed-step.txt only on failure and overwrites last-stage.log', async () => {
+test('runStage records each stage with its own output and result', async () => {
   const tempDir = tmp();
   assert.equal(await runStage('first', 'bash', ['-c', 'echo one'], { tempDir, quiet: true }), 0);
-  assert.equal(existsSync(join(tempDir, 'failed-step.txt')), false);
   assert.equal(await runStage('second', 'bash', ['-c', 'echo two; exit 2'], { tempDir, quiet: true }), 2);
-  assert.equal(readFileSync(join(tempDir, 'failed-step.txt'), 'utf8'), 'second');
-  const log = readFileSync(join(tempDir, 'last-stage.log'), 'utf8');
-  assert.match(log, /two/);
-  assert.doesNotMatch(log, /one/);
-});
-
-test('runStage --soft ignores failures unless SCAN_MODE=block', async () => {
-  const tempDir = tmp();
-  assert.equal(await runStage('scan', 'bash', ['-c', 'exit 1'], { tempDir, soft: true, scanMode: 'warn', quiet: true }), 0);
-  assert.equal(existsSync(join(tempDir, 'failed-step.txt')), false);
-  assert.equal(await runStage('scan', 'bash', ['-c', 'exit 1'], { tempDir, soft: true, scanMode: 'block', quiet: true }), 1);
-  assert.equal(readFileSync(join(tempDir, 'failed-step.txt'), 'utf8'), 'scan');
+  const [first, second] = readStages(tempDir);
+  assert.deepEqual([first.status, second.status], ['passed', 'failed']);
+  assert.match(second.log, /two/);
+  assert.doesNotMatch(second.log, /one/);
 });
 
 test('parseRecipients accepts comma, JSON-array and mixed separators', () => {
@@ -114,18 +105,18 @@ import { main as runStepsMain } from '../templates/runtime/run-steps.mjs';
 import { stateDir } from '../templates/runtime/state-dir.mjs';
 import { tmpdir as osTmpdir } from 'node:os';
 
-test('run-steps rejects a missing or unknown --phase instead of silently running nothing', () => {
+test('run-steps rejects a missing or unknown --after instead of silently running nothing', async () => {
   const errors = [];
   const orig = console.error;
   console.error = (m) => errors.push(m);
   try {
-    assert.equal(runStepsMain([], {}), 1);
-    assert.equal(runStepsMain(['--phase=tset'], {}), 1);
+    assert.equal(await runStepsMain([], {}), 1);
+    assert.equal(await runStepsMain(['--after=tset'], {}), 1);
   } finally {
     console.error = orig;
   }
-  assert.match(errors.join('\n'), /--phase/);
-  assert.match(errors.join('\n'), /pre-deploy/);
+  assert.match(errors.join('\n'), /--after/);
+  assert.match(errors.join('\n'), /checks/);
 });
 
 test('stateDir uses RUNNER_TEMP when set and the OS temp dir otherwise, never the repo workspace', () => {
@@ -133,26 +124,12 @@ test('stateDir uses RUNNER_TEMP when set and the OS temp dir otherwise, never th
   assert.equal(stateDir({}), join(osTmpdir(), 'dokstage'));
 });
 
-import { parseStageArgs, secretValuesFrom, normalizeScanMode } from '../templates/runtime/stage.mjs';
-
-test('SCAN_MODE is validated: case-insensitive, empty means warn, anything else fails loudly', async () => {
-  assert.equal(normalizeScanMode(undefined), 'warn');
-  assert.equal(normalizeScanMode(''), 'warn');
-  assert.equal(normalizeScanMode(' BLOCK '), 'block');
-  assert.equal(normalizeScanMode('Warn'), 'warn');
-  assert.equal(normalizeScanMode('strict'), null);
-  const tempDir = tmp();
-  // a soft stage with a typo'd mode must fail even when the scanner itself would pass
-  assert.equal(await runStage('scan', 'bash', ['-c', 'exit 0'], { tempDir, soft: true, scanMode: 'blok', quiet: true }), 1);
-  assert.match(readFileSync(join(tempDir, 'last-stage.log'), 'utf8'), /SCAN_MODE/);
-  // uppercase BLOCK really blocks
-  assert.equal(await runStage('scan', 'bash', ['-c', 'exit 1'], { tempDir: tmp(), soft: true, scanMode: 'BLOCK', quiet: true }), 1);
-});
+import { parseStageArgs, secretValuesFrom, readStages } from '../templates/runtime/stage.mjs';
 
 test('stage log redacts declared secret values (the log is emailed unmasked)', async () => {
   const tempDir = tmp();
   await runStage('steps', 'bash', ['-c', 'echo "leaked s3cr3t-value-123 here"; exit 1'], { tempDir, quiet: true, redact: ['s3cr3t-value-123'] });
-  const log = readFileSync(join(tempDir, 'last-stage.log'), 'utf8');
+  const log = readStages(tempDir)[0].log;
   assert.equal(log.includes('s3cr3t-value-123'), false);
   assert.match(log, /leaked \*\*\* here/);
   assert.deepEqual(secretValuesFrom({ DOKSTAGE_SECRETS: JSON.stringify({ A: 'longenough1', B: 'x', C: '' }) }), ['longenough1']);
@@ -163,14 +140,14 @@ test('stage log redacts declared secret values (the log is emailed unmasked)', a
 test('stage log is capped, keeping the end where the failure is', async () => {
   const tempDir = tmp();
   await runStage('big', 'bash', ['-c', 'for i in $(seq 1 2000); do echo "line $i padding padding padding"; done; echo THE-END'], { tempDir, quiet: true, maxLogBytes: 2000 });
-  const log = readFileSync(join(tempDir, 'last-stage.log'), 'utf8');
+  const log = readStages(tempDir)[0].log;
   assert.ok(log.length < 3000, String(log.length));
   assert.match(log, /truncated/i);
   assert.match(log, /THE-END/);
 });
 
 test('parseStageArgs requires a command after --', () => {
-  assert.deepEqual(parseStageArgs(['My stage', '--soft', '--', 'echo', 'hi']), { name: 'My stage', soft: true, okExit: [], findingsExit: undefined, hide: undefined, cmd: 'echo', args: ['hi'] });
+  assert.deepEqual(parseStageArgs(['My stage', '--scan', '--', 'echo', 'hi']), { name: 'My stage', scan: true, okExit: [], findingsExit: undefined, hide: undefined, cmd: 'echo', args: ['hi'] });
   assert.throws(() => parseStageArgs(['My stage', 'echo']), /usage/i);
   assert.throws(() => parseStageArgs(['My stage', '--']), /usage/i);
 });
@@ -190,7 +167,7 @@ test('--hide removes matching lines (e.g. TruffleHog "Raw result:" secrets) from
   const out = [];
   const stdout = { write: (d) => (out.push(String(d)), true) };
   await runStage('trufflehog', 'bash', ['-c', 'echo "Found verified result"; echo "Raw result: AKIA-LIVE-SECRET-KEY"; printf "Raw res"; printf "ult: SPLIT-SECRET\\nafter\\n"; exit 1'], { tempDir, hide: '^\\s*Raw result:', stdout });
-  const log = readFileSync(join(tempDir, 'last-stage.log'), 'utf8');
+  const log = readStages(tempDir)[0].log;
   for (const text of [log, out.join('')]) {
     assert.equal(/LIVE-SECRET-KEY|SPLIT-SECRET/.test(text), false, text);
     assert.match(text, /Found verified result/);
@@ -201,15 +178,15 @@ test('--hide removes matching lines (e.g. TruffleHog "Raw result:" secrets) from
 
 import { checkConfig, runConfigCheck } from '../templates/runtime/config-check.mjs';
 
-test('soft stages: exit 1 is findings; any other non-zero exit is a tool failure that fails even in warn mode', async () => {
-  const run = (code, extra = {}) => runStage('scan', 'bash', ['-c', `exit ${code}`], { tempDir: tmp(), soft: true, scanMode: 'warn', quiet: true, ...extra });
-  assert.equal(await run(1), 0);
-  assert.equal(await run(125), 125); // docker daemon / pull failure
-  assert.equal(await run(127), 127); // command not found
-  assert.equal(await run(2), 2);
+test('scanner stages: findings and tool failures both fail; only the allow-listed code means nothing to scan', async () => {
+  const run = (code, extra = {}) => runStage('scan', 'bash', ['-c', `exit ${code}`], { tempDir: tmp(), scan: true, quiet: true, ...extra });
+  for (const code of [1, 125, 126, 127]) assert.equal(await run(code), code);
+  assert.equal(await run(0), 0);
   const tempDir = tmp();
-  await runStage('scan', 'bash', ['-c', 'exit 125'], { tempDir, soft: true, scanMode: 'warn', quiet: true });
-  assert.match(readFileSync(join(tempDir, 'last-stage.log'), 'utf8'), /tool failed|did not run/i);
+  await runStage('scan', 'bash', ['-c', 'exit 125'], { tempDir, scan: true, quiet: true });
+  assert.match(readStages(tempDir)[0].log, /tool failed|did not run/i);
+  assert.deepEqual(parseStageArgs(['S', '--scan', '--ok-exit=128,3', '--', 'x']).okExit, [128, 3]);
+  assert.equal(await run(128, { okExit: [128] }), 0);
 });
 
 test('--ok-exit lists exit codes that mean "nothing to scan" (OSV-Scanner exits 128 when there are no lockfiles)', async () => {
@@ -218,14 +195,6 @@ test('--ok-exit lists exit codes that mean "nothing to scan" (OSV-Scanner exits 
   const r = (scanMode) => runStage('osv', 'bash', ['-c', 'exit 128'], { tempDir: tmp(), soft: true, scanMode, okExit: [128], quiet: true });
   assert.equal(await r('block'), 0);
   assert.equal(await r('warn'), 0);
-});
-
-test('a stale failed-step.txt from an earlier job is cleared when a stage starts', async () => {
-  const { writeFileSync: wf } = await import('node:fs');
-  const tempDir = tmp();
-  wf(join(tempDir, 'failed-step.txt'), 'old stage');
-  await runStage('fresh', 'bash', ['-c', 'exit 0'], { tempDir, quiet: true });
-  assert.equal(existsSync(join(tempDir, 'failed-step.txt')), false);
 });
 
 test('the email request times out instead of hanging, and a stalled Resend only produces a warning', async () => {
@@ -243,13 +212,11 @@ test('an email for a failure before any dokstage stage says so instead of "unkno
   assert.doesNotMatch(e.html, /unknown step/i);
 });
 
-test('config check: names each missing value with a hint, validates SCAN_MODE, warns about http://', () => {
+test('config check: names each missing value with a hint and warns about http://', () => {
   const ok = { STAGING_BRANCH: 'staging', HEALTH_URL: 'https://h', DOKPLOY_URL: 'https://d', DOKPLOY_API_KEY: 'k', DOKPLOY_APPLICATION_ID: 'a' };
   assert.deepEqual(checkConfig(ok), { errors: [], warnings: [] });
   const missing = checkConfig({});
   for (const n of ['STAGING_BRANCH', 'HEALTH_URL', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID']) assert.ok(missing.errors.some((e) => e.includes(n)), n);
-  assert.ok(checkConfig({ ...ok, SCAN_MODE: 'strict' }).errors.some((e) => /SCAN_MODE must be warn or block/.test(e)));
-  assert.deepEqual(checkConfig({ ...ok, SCAN_MODE: 'BLOCK' }).errors, []);
   assert.ok(checkConfig({ ...ok, DOKPLOY_URL: 'http://d:3000' }).warnings.some((w) => /unencrypted|clear text/i.test(w)));
   const lines = [];
   assert.equal(runConfigCheck({}, (m) => lines.push(m)), 1);
@@ -296,27 +263,22 @@ test('config check also validates the URLs up front, before any scanner runs', (
   assert.ok(checkConfig({ ...ok, HEALTH_URL: 'staging.example.com/health' }).errors.some((e) => /HEALTH_URL/.test(e) && /http/.test(e)));
   assert.ok(checkConfig({ ...ok, DOKPLOY_URL: 'dokploy.example.com' }).errors.some((e) => /DOKPLOY_URL/.test(e) && /http/.test(e)));
   assert.ok(checkConfig({ ...ok, DOKPLOY_URL: 'HTTP://d:3000' }).warnings.length === 1);
-  assert.deepEqual(checkConfig({ ...ok, SCAN_MODE: ' warn ' }).errors, []);
 });
 
-test('--findings-exit: a scanner with its own findings code (Trivy --exit-code 3) treats exit 1 (a crash) as a tool failure', async () => {
-  const { parseStageArgs } = await import('../templates/runtime/stage.mjs');
-  assert.equal(parseStageArgs(['S', '--soft', '--findings-exit=3', '--', 'x']).findingsExit, 3);
-  const r = (code, scanMode) => runStage('trivy', 'bash', ['-c', `exit ${code}`], { tempDir: tmp(), soft: true, scanMode, findingsExit: 3, quiet: true });
-  assert.equal(await r(3, 'warn'), 0); // findings, warn mode: continue
-  assert.equal(await r(3, 'block'), 3); // findings, block mode: fail
-  assert.equal(await r(1, 'warn'), 1); // Trivy crashed (fatal errors exit 1): never "findings"
-  assert.equal(await r(0, 'block'), 0);
+test('--findings-exit: a Trivy crash (exit 1) is reported as a tool failure, its findings (exit 3) are not', async () => {
+  assert.equal(parseStageArgs(['S', '--scan', '--findings-exit=3', '--', 'x']).findingsExit, 3);
+  for (const [code, crashed] of [[3, false], [1, true]]) {
+    const tempDir = tmp();
+    assert.equal(await runStage('trivy', 'bash', ['-c', `exit ${code}`], { tempDir, scan: true, findingsExit: 3, quiet: true }), code);
+    assert.equal(/failed to run/.test(readStages(tempDir)[0].log), crashed);
+  }
 });
 
-test('a stage records that it is running, and clears the previous stage log, so a cancelled job is not blamed on an old stage', async () => {
-  const { writeFileSync: wf } = await import('node:fs');
+test('a stage records that it is running while it runs, so a cancelled job can name it', async () => {
   const tempDir = tmp();
-  wf(join(tempDir, 'last-stage.log'), 'OLD LOG FROM AN EARLIER STAGE');
-  await runStage('deploy', 'bash', ['-c', 'test -f "$0/running-stage.txt" && cat "$0/running-stage.txt"', tempDir], { tempDir, quiet: true });
+  await runStage('deploy', 'bash', ['-c', 'cat "$0/running-stage.txt"', tempDir], { tempDir, quiet: true });
   assert.equal(existsSync(join(tempDir, 'running-stage.txt')), false);
-  assert.doesNotMatch(readFileSync(join(tempDir, 'last-stage.log'), 'utf8'), /OLD LOG/);
-  assert.match(readFileSync(join(tempDir, 'last-stage.log'), 'utf8'), /deploy/);
+  assert.match(readStages(tempDir)[0].log, /deploy/);
 });
 
 test('an email for a job cancelled or timed out mid-stage names that stage', async () => {

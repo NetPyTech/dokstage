@@ -10,9 +10,11 @@ New here? Start with the [project README](../README.md). It is the whole setup i
 |---|---|
 | [../README.md](../README.md) | **Start here.** The whole setup in seven steps, each with a check |
 | [RUNNER.md](RUNNER.md) | You want to run the pipeline on your own VM, serve several repositories from one VM, use an organization runner, or fix a runner problem |
-| [SETUP.md](SETUP.md) | You need the reference: every secret and variable, scanner settings (`SCAN_MODE`), key rotation, troubleshooting |
+| [SETUP.md](SETUP.md) | You need the reference: every secret and variable, what blocks a deploy, key rotation |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Something failed: symptoms and fixes, in the order you meet them |
+| [UPGRADING.md](UPGRADING.md) | You already use Dokstage and are moving to a newer version |
 | [PIPELINE.md](PIPELINE.md) | You want to know what each pipeline stage does, how deploy-and-wait works, or how to update pinned versions |
-| [STEPS.md](STEPS.md) | You want to add tests, database migrations or custom steps: the file format |
+| [STEPS.md](STEPS.md) | You want to add tests, database migrations or custom steps: the file format, and adding environment variables |
 | [EMAIL.md](EMAIL.md) | You want email reports through Resend, Gmail or another SMTP server |
 
 ## Understanding and changing Dokstage

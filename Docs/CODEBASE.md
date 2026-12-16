@@ -11,7 +11,7 @@ dokstage/
 │   ├── cli.js                   argument parsing, command dispatch, default I/O
 │   ├── commands/                one file per command
 │   │   ├── index.js             command registry
-│   │   ├── init.js  add.js  steps.js  doctor.js  upgrade.js  dokploy.js
+│   │   ├── init.js  add.js  move.js  steps.js  doctor.js  upgrade.js  dokploy.js
 │   └── lib/                     helpers shared by commands
 │       ├── detect.js            stack, test-command and migration-tool detection
 │       ├── env.js               reads DOKPLOY_URL / DOKPLOY_API_KEY
@@ -36,12 +36,33 @@ dokstage/
 └── .github/                     this repo's own CI and release workflows, issue forms, PR template
 ```
 
+## How the code flows
+
+Read the source in the order it runs.
+
+**Setting up (`dokstage init`, on your computer)**
+1. `bin/dokstage.js` calls `src/cli.js`, which checks the arguments and picks a file in `src/commands/`.
+2. `commands/init.js` checks `gh` (`lib/github.js`), asks the questions, and resolves the applications with `templates/runtime/dokploy.mjs`.
+3. `lib/templates.js` builds the bundle (workflow and runtime, pins filled in) and writes it into your repository.
+4. `lib/github.js` saves the secrets and variables.
+
+**A push to the staging branch (in GitHub Actions)**
+1. The workflow's `gate` job compares the branch.
+2. `config-check.mjs` verifies the settings and reads every step file. If it fails, the run stops here.
+3. The checks run one after another, each through `stage.mjs`, even after a failure. `lint-build.sh` does the lint and build.
+4. Between them, `run-steps.mjs --after=<position>` runs your steps for that place, using `steps.mjs`.
+5. Only if all passed: your `pre-deploy` steps, `wait-deploy.mjs`, `health-check.mjs`, your `post-deploy` steps.
+6. `notify.mjs` reads the records (`stages.jsonl`) and the app results, and sends the email.
+
+**Changing steps (`add`, `move`, `steps`)**
+`lib/steps.js` offers the positions, `templates/runtime/steps.mjs` defines them and validates the files. The CLI and the pipeline use the same code, so they cannot disagree.
+
 ## Conventions
 
 - **Commands** are `async (ctx) => exitCode`. `ctx` is `{ positional, flags, cwd, env, io, deps }`. Exit codes: `0` success, `1` failure, `2` usage error.
 - **`io`** is `{ out(s), err(s), prompt?(question, opts) }`. Commands never touch `process.stdout` directly, so tests capture output.
 - **`deps`** carries injectable collaborators (`gh`, `createClient`, `exec`). Production code defaults them; tests pass fakes. This is how nothing needs a real network, `gh` or Docker in tests.
-- **Flags** are `--name`, parsed as `true`; a value (`--name=value`) is rejected. The only short flag is `-h` (help). Extra positional arguments are rejected (`checkArity`).
+- **Flags** are `--name`, parsed as `true`; a value (`--name=value`) is rejected, except `--after=`. The only short flag is `-h` (help). Extra positional arguments are rejected (`checkArity`).
 - **Runtime scripts** export their logic as functions (`runWaitDeploy`, `checkHealth`, `runStage`, `runNotify`, `main`) and only run on import when executed directly, so tests import them safely.
 
 ## CLI modules
@@ -54,8 +75,9 @@ dokstage/
 | File | Command | Notes |
 |---|---|---|
 | `init.js` | `init` | Order matters: check `gh` readiness, gather values, resolve the Dokploy application, then write files, then set secrets and variables. Nothing is written if an earlier check fails |
-| `add.js` | `add <name>` | Validates the name, refuses to overwrite, writes `.dokstage/steps/<name>.yml` |
-| `steps.js` | `steps` | Lists steps in run order; prints step-file errors with `file:line` |
+| `add.js` | `add <name>` | Validates the name, asks where to run it, refuses to overwrite, writes `.dokstage/steps/<name>.yml` |
+| `move.js` | `move <name>` | Rewrites `phase:` and `after:`; restores the file if the result would be rejected |
+| `steps.js` | `steps` | Prints the whole pipeline with your steps in place; step-file errors with `file:line` |
 | `doctor.js` | `doctor` | `runChecks(ctx)` returns `[{ name, ok, detail, skipped }]`; exits 1 if any `ok` is false |
 | `upgrade.js` | `upgrade` | Re-renders the managed files with force; never touches `.dokstage/steps/` |
 | `dokploy.js` | `dokploy apps\|find\|id` | Thin output layer over the Dokploy client |
@@ -66,7 +88,7 @@ dokstage/
 - `github.js`: `createGh({ exec }) -> { assertReady(dir), setSecret(repo, name, value), setVariable(...), listSecrets(repo), listVariables(repo), getVariable(repo, name), variableValues(repo), listRunners(repo) }`. `assertReady` returns `{ repo }` or throws a one-line error with the fix. Values are passed on stdin.
 - `prompt.js`: `createPrompter({ input, output, terminal }) -> (question, { default, secret }) => Promise<string>`.
 - `src/lib/git.js`: `findBrokenGitlinks(cwd, exec) -> string[]`, `gitlinkFix(paths)`. A gitlink (mode 160000) without a `.gitmodules` entry breaks `actions/checkout`; `doctor` fails on it and `init` warns.
-- `steps.js`: `phaseFor(name)`, `validateStepName(name)`, `renderStep(name, { dir })`.
+- `steps.js`: `phaseFor(name)`, `validateStepName(name)`, `renderStep(name, { dir, phase, after })`, `choices(steps, exclude)`, `pickPosition(...)`, `positionsProblem(cwd)`.
 - `templates.js`: `renderTemplate(text, versions)`, `installFiles({ targetDir, files, force }) -> { written, skipped }`, `buildBundle() -> [{ dest, content }]`. `buildBundle` is the single definition of "the files Dokstage manages in a target repo". It never includes user step files, which is what lets `upgrade` be safe.
 
 ## Runtime modules (`templates/runtime/`)
@@ -75,16 +97,16 @@ dokstage/
 |---|---|---|
 | `dokploy.mjs` | `DokployError`, `createClient`, `waitForDeploy` | API client with per-request timeout; deploy-wait that ignores known deployment ids |
 | `mini-yaml.mjs` | `StepFileError`, `parseStepYaml` | Parser for the restricted step-file YAML subset |
-| `steps.mjs` | `PHASES`, `loadSteps`, `runPhase` | Load, validate and order step files; run one phase |
-| `run-steps.mjs` | `main` | Entry for `--phase=<p>`; reads `DOKSTAGE_SECRETS` JSON |
+| `steps.mjs` | `PHASES`, `POSITIONS`, `loadSteps`, `runSlot`, `pipelinePlan` | Load, validate and order step files; run one position; the planned pipeline for `steps` and the email |
+| `run-steps.mjs` | `main` | Entry for `--after=<position>`; each step is its own stage; reads `DOKSTAGE_SECRETS` JSON |
 | `apps.mjs` | `parseApps`, `isWorkspaceMember`, `readResults`, `writeResults`, `isHttpUrl` | The `DOKPLOY_APPS` list (several apps in one repo) and each app's outcome for the email |
 | `wait-deploy.mjs` | `runWaitDeploy` | Snapshot ids, deploy, poll; one app after another when there is a list |
 | `health-check.mjs` | `checkHealth`, `runHealth` | Retrying probe of `HEALTH_URL`, or of each app's health URL |
-| `stage.mjs` | `runStage` | Run one command, stream and capture output, record failures, `--soft` handling |
+| `stage.mjs` | `runStage`, `readStages` | Run one command, stream and capture output, append its record; `--scan` tells findings from a tool failure |
 | `notify.mjs` | `parseRecipients`, `buildEmail`, `sendEmail`, `resolveMail`, `runNotify` | Email report; picks the provider (Resend, Gmail, SMTP) from `MAIL_PROVIDER` |
 | `smtp.mjs` | `sendSmtp`, `buildMime`, `addressOf` | Dependency-free SMTP client (TLS or STARTTLS, AUTH PLAIN/LOGIN) and MIME builder |
 | `gitleaks-config.mjs` | `buildGitleaksConfig`, `RULE_ID` | Merges the repo's `.gitleaks.toml` with the `dokstage-credential-assignment` rule and writes the config Gitleaks uses |
-| `config-check.mjs` | `checkConfig`, `runConfigCheck` | Verifies required secrets/variables and URL/`SCAN_MODE` values; run as the first stage |
+| `config-check.mjs` | `checkConfig`, `runConfigCheck` | Verifies required secrets/variables and URL values and step files; run as the first stage |
 | `state-dir.mjs` | `stateDir` | `$RUNNER_TEMP/dokstage` (or the OS temp dir), never the repo workspace |
 | `lint-build.sh` | | Project lint, typecheck, build, with oxlint/ruff fallbacks |
 
@@ -104,6 +126,7 @@ These files must stay self-contained: they import only each other and Node built
 | `dokploy-cmd.test.js` | `dokploy` command and env reading |
 | `steps-runtime.test.js` | YAML subset, loading, ordering, secret filtering, phase running |
 | `add-steps.test.js` | `add` and `steps` commands, name validation |
+| `run-all.test.js` | every check runs and is reported, deploy only if all passed, step positions, `move`, the email list |
 | `runtime-scripts.test.js` | wait-deploy, health check, stage runner, notifier |
 | `mail.test.js` | SMTP client against a fake server, MIME, provider choice, notifier wiring |
 | `workflow.test.js` | workflow safety rules: pins, no injection, stage names, gating |

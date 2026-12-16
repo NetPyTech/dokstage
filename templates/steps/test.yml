@@ -1,6 +1,5 @@
 name: Unit tests
 phase: test
-required: true
 secrets: []
 run: |
   {{HINT}}

@@ -341,7 +341,7 @@ test('the From header encodes a non-ASCII display name and the SMTP path carries
   const dir = mkdtempSync(join(tmpdir(), 'dokmail-'));
   const { mkdirSync } = await import('node:fs');
   mkdirSync(join(dir, 'dokstage'));
-  writeFileSync(join(dir, 'dokstage/last-stage.log'), 'the full log');
+  writeFileSync(join(dir, 'dokstage/stages.jsonl'), `${JSON.stringify({ id: 'Lint', name: 'Lint', status: 'failed', log: 'the full log' })}\n`);
   const env = { MAIL_PROVIDER: 'smtp', SMTP_HOST: 'h', MAIL_FROM: 'f@x.test', MAIL_TO: 'a@x.test', RUNNER_TEMP: dir };
   const sent = [];
   await runNotify({ ...env, JOB_STATUS: 'failure' }, { smtp: async (o) => sent.push(o), log: () => {} });

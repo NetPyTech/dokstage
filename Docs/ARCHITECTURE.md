@@ -51,8 +51,9 @@ sequenceDiagram
   GH->>G: push (any branch)
   G->>G: fail if STAGING_BRANCH unset
   G-->>S: run only if branch == STAGING_BRANCH
-  S->>S: config check, scans, lint/build
-  S->>S: steps: test, pre-deploy
+  S->>S: config check
+  S->>S: every check, even after a failure (scans, lint/build, test steps)
+  S->>S: only if all passed: pre-deploy steps
   loop each application (one, or the DOKPLOY_APPS list in order)
     S->>D: list deployments (remember their ids)
     S->>D: application.deploy
@@ -60,11 +61,11 @@ sequenceDiagram
       S->>D: deployment.all
     end
   end
-  S->>S: health check, steps: post-deploy
+  S->>S: post-deploy steps, health check, post-deploy steps
   S->>S: notify (always)
 ```
 
-Each stage (except the final Notify step) is run through `stage.mjs`, which streams output, keeps the last stage's log, and records the name of a failed stage. `notify.mjs` reads those two files from `$RUNNER_TEMP/dokstage/` to build the email.
+Each stage (except the final Notify step) is run through `stage.mjs`, which streams output and appends a record (name, result, output) to `$RUNNER_TEMP/dokstage/stages.jsonl`. Your steps run through it too, one record each. `notify.mjs` builds the email from those records and the planned order in `steps.mjs`.
 
 ## Key design decisions
 
@@ -77,8 +78,8 @@ Each stage (except the final Notify step) is run through `stage.mjs`, which stre
 | Several apps are a list in one variable (`DOKPLOY_APPS`), deployed by one job | No app names or URLs in the repo, one scan and one email, and a fixed order (backend first) | Every push redeploys all; no parallel deploys; the application IDs are not masked in logs |
 | `gate` job plus `staging` job | GitHub forbids variables in `on:`; one `if:` would skip silently when `STAGING_BRANCH` is unset | One tiny hosted-runner job per push on every branch |
 | Deploy waits for a **new** deployment id | `deployment.all` also returns old finished deployments; an old `done` must never count | One extra API call before the deploy |
-| Step files read at run time by one runner script | Adding a step needs no workflow edit | Shell commands only, restricted YAML subset, all secrets present in that process |
-| `SCAN_MODE` with `--soft` stages | Lets a team adopt scanners without a red pipeline on day one | Soft stages report but do not fail until `block` is set |
+| Step files read at run time, one workflow slot per position | Adding or moving a step needs no workflow edit | Shell commands only, restricted YAML subset, all secrets present in that process |
+| Checks run with `if: !cancelled()`; migrations and deploy keep the default | One push reports every problem, and nothing changes unless all passed | A failing run takes as long as a passing one; no warn-only mode |
 | Scanners run as pinned Docker images | Same results on any runner, no install step, supply-chain pinning | Needs Docker on the runner |
 | A failed email is a warning | A notification outage must not turn a good deploy red | A broken email setup can go unnoticed; the warning is in the log |
 
@@ -95,7 +96,7 @@ Each stage (except the final Notify step) is run through `stage.mjs`, which stre
 - `${{ ... }}` expressions never appear inside `run:` bodies, only in `env:`, so a branch name or commit message cannot inject shell commands.
 - Secret values go to `gh` on **stdin**, never on a command line, and are never written to files in the target repo. The CLI prompts mute input for secrets and never print an environment-supplied default.
 - The log that the notifier emails is redacted: values of the secrets handed to step files, of `DOKPLOY_URL`, and of any environment variable named like a key, token, secret or password are scrubbed from it, because GitHub's masking does not apply to text the pipeline sends itself.
-- Scanner containers mount the workspace **read-only** and never as a writer, so they cannot leave root-owned files on a persistent runner, and a scanner that fails to run (a tool failed, not a finding) fails the stage in every mode.
+- Scanner containers mount the workspace **read-only** and never as a writer, so they cannot leave root-owned files on a persistent runner, and a scanner that fails to run (a tool failed, not a finding) fails the stage and says so.
 - Per-run state lives in `$RUNNER_TEMP`, not `/tmp`, so concurrent runs on a shared runner do not overwrite each other.
 - Every network call has a timeout (15 s for Dokploy, 10 s per health probe), and the deploy wait has its own configurable limit.
 
@@ -107,4 +108,4 @@ Each stage (except the final Notify step) is run through `stage.mjs`, which stre
 
 ## Failure behaviour
 
-A stage failure stops the job, records the failed stage name, and still runs the notify step. With several apps, a failed deploy also leaves the later apps undeployed (the email lists each one), and a broken `DOKPLOY_APPS` fails the first stage before anything is deployed. These never fail silently: a missing secret or variable, an unset `STAGING_BRANCH`, a malformed or empty step file, a missing declared step secret, an invalid `DEPLOY_TIMEOUT_MINUTES`, a deploy that never produces a new deployment, a hung request. These deliberately do not fail the run: a soft scanner stage in `warn` mode, a `required: false` step, and a failed email send.
+A failed check does not stop the other checks; it does stop migrations, the deploy and everything after them. The notify step always runs and lists every result. With several apps, a failed deploy also leaves the later apps undeployed (the email lists each one), and a broken `DOKPLOY_APPS` or step file fails the first stage before anything runs. These never fail silently: a missing secret or variable, an unset `STAGING_BRANCH`, a malformed or empty step file, a missing declared step secret, an invalid `DEPLOY_TIMEOUT_MINUTES`, a deploy that never produces a new deployment, a hung request. A failed email send does not fail the run.

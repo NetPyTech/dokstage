@@ -313,19 +313,6 @@ test('checkArity ignores inherited names: `dokploy constructor` is an unknown su
 });
 
 // ---- review round 3 ----
-import { runPhase } from '../templates/runtime/steps.mjs';
-
-test('a step that fails is named in the log: "not required" for required:false (warning), "failed" for required:true', () => {
-  const step = (file, required) => ({ file, name: file, phase: 'test', required, secrets: [], run: 'exit 3' });
-  const log = [];
-  const r = runPhase({ steps: [step('opt.yml', false)], phase: 'test', log: (m) => log.push(m), spawn: () => ({ status: 3 }) });
-  assert.equal(r.ok, true);
-  assert.ok(log.some((m) => /::warning::.*opt\.yml.*exit 3.*not required/.test(m)), log.join('\n'));
-  const log2 = [];
-  const r2 = runPhase({ steps: [step('req.yml', true)], phase: 'test', log: (m) => log2.push(m), spawn: () => ({ status: 3 }) });
-  assert.equal(r2.ok, false);
-  assert.ok(log2.some((m) => /req\.yml.*failed.*exit 3/.test(m)), log2.join('\n'));
-});
 
 test('Dokploy client does not follow redirects (the API key must not be replayed, and a POST must not become a GET)', async () => {
   let init;

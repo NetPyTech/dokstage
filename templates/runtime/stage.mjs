@@ -1,17 +1,32 @@
 #!/usr/bin/env node
-// usage: node .dokstage/stage.mjs "<stage name>" [--soft] -- <cmd> [args...]
+// usage: node .dokstage/stage.mjs "<stage name>" [--scan] -- <cmd> [args...]
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stateDir } from './state-dir.mjs';
 
-export const USAGE = 'usage: node .dokstage/stage.mjs "<stage name>" [--soft] [--ok-exit=<codes>] [--findings-exit=<code>] [--hide=<regex>] -- <command> [args...]';
+export const USAGE = 'usage: node .dokstage/stage.mjs "<stage name>" [--scan] [--ok-exit=<codes>] [--findings-exit=<code>] [--hide=<regex>] -- <command> [args...]';
 
-export function normalizeScanMode(value) {
-  const mode = String(value ?? '').trim().toLowerCase();
-  if (mode === '') return 'warn';
-  return mode === 'warn' || mode === 'block' ? mode : null;
+// One line per finished command; the email is built from these.
+export const recordsFile = (tempDir) => join(tempDir, 'stages.jsonl');
+
+export function readStages(tempDir) {
+  const file = recordsFile(tempDir);
+  if (!existsSync(file)) return [];
+  const byId = new Map();
+  for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
+    let r;
+    try {
+      r = JSON.parse(line);
+    } catch {
+      continue; // cut off by a killed job: report the rest
+    }
+    const seen = byId.get(r.id); // two commands under one stage name: one entry, and a failure sticks
+    if (!seen) byId.set(r.id, r);
+    else byId.set(r.id, { ...seen, status: seen.status === 'failed' ? 'failed' : r.status, log: `${seen.log}${r.log}` });
+  }
+  return [...byId.values()];
 }
 
 // Values of the repository secrets handed to custom steps (and the Dokploy URL, which is a secret too); used to scrub the emailed log.
@@ -37,18 +52,14 @@ export function parseStageArgs(argv) {
   const okExit = (flags.find((f) => f.startsWith('--ok-exit='))?.slice(10) ?? '').split(',').filter(Boolean).map(Number).filter(Number.isInteger);
   const fe = flags.find((f) => f.startsWith('--findings-exit='))?.slice(16);
   const findingsExit = fe !== undefined && Number.isInteger(Number(fe)) ? Number(fe) : undefined;
-  return { name, soft: flags.includes('--soft'), okExit, findingsExit, hide: flags.find((f) => f.startsWith('--hide='))?.slice(7), cmd, args };
+  return { name, scan: flags.includes('--scan'), okExit, findingsExit, hide: flags.find((f) => f.startsWith('--hide='))?.slice(7), cmd, args };
 }
 
-export function runStage(name, cmd, args, { tempDir, soft = false, scanMode = 'warn', quiet = false, redact = [], hide, okExit = [], findingsExit = 1, maxLogBytes = 5_000_000, stdout = process.stdout, stderr = process.stderr }) {
+export function runStage(name, cmd, args, { tempDir, id = name, env, scan = false, quiet = false, redact = [], hide, okExit = [], findingsExit = 1, maxLogBytes = 5_000_000, stdout = process.stdout, stderr = process.stderr }) {
   mkdirSync(tempDir, { recursive: true });
-  // never report a stale failure or log from an earlier stage/job; and note what is running, so a job that is
-  // cancelled or times out mid-stage can name that stage instead of blaming an old one
-  rmSync(join(tempDir, 'failed-step.txt'), { force: true });
-  rmSync(join(tempDir, 'last-stage.log'), { force: true });
-  writeFileSync(join(tempDir, 'running-stage.txt'), name);
+  // note what is running, so a job that is cancelled or times out mid-stage can name that stage
+  writeFileSync(join(tempDir, 'running-stage.txt'), `${name}\n${id}`);
   return new Promise((resolve) => {
-    const mode = normalizeScanMode(scanMode);
     const say = (s) => {
       if (!quiet) stdout.write(s);
     };
@@ -98,25 +109,15 @@ export function runStage(name, cmd, args, { tempDir, soft = false, scanMode = 'w
       for (const [s, h] of handlers) process.off(s, h);
       for (const f of filters) f.flush();
       let code = status;
-      if (soft && mode === null) {
-        const msg = `\n${name}: SCAN_MODE must be "warn" or "block" (got "${scanMode}")\n`;
+      // An allow-listed code means "nothing to scan" (OSV exits 128 without lockfiles). For a scanner, any code other
+      // than the findings code (1; Trivy is run with 3 because it also exits 1 on a crash) means the tool did not run.
+      if (okExit.includes(code)) {
+        const msg = `\n${name}: nothing to scan (exit ${code})\n`;
+        code = 0;
         append(msg);
         say(msg);
-        code = 1;
-      } else if (soft && code !== 0) {
-        // Soft (scanner) stages: the findings code (1 by default; Trivy is run with 3 because it also exits 1 on a crash) = findings, an allow-listed code = "nothing to scan" (e.g. OSV exits 128
-        // without lockfiles). Anything else (docker daemon/pull errors 125-127, crashes, signals) means the tool
-        // did not run, which must never look like a clean scan, whatever SCAN_MODE says.
-        let msg = '';
-        if (okExit.includes(code)) {
-          msg = `\n${name}: nothing to scan (exit ${code})\n`;
-          code = 0;
-        } else if (code !== findingsExit) {
-          msg = `\n✖ ${name}: the tool failed to run (exit ${code}); this is not a scan result\n`;
-        } else if (mode !== 'block') {
-          msg = `\n⚠ ${name} reported findings but SCAN_MODE=${mode}; continuing\n`;
-          code = 0;
-        }
+      } else if (scan && code !== 0 && code !== findingsExit) {
+        const msg = `\n✖ ${name}: the tool failed to run (exit ${code}); this is not a scan result\n`;
         append(msg);
         say(msg);
       }
@@ -126,14 +127,13 @@ export function runStage(name, cmd, args, { tempDir, soft = false, scanMode = 'w
       }
       let text = truncated ? `[log truncated to the last ${maxLogBytes} characters]\n${output}` : output;
       for (const secret of redact) text = text.split(secret).join('***');
-      writeFileSync(join(tempDir, 'last-stage.log'), text);
-      if (code !== 0) writeFileSync(join(tempDir, 'failed-step.txt'), name);
+      appendFileSync(recordsFile(tempDir), `${JSON.stringify({ id, name, status: code === 0 ? 'passed' : 'failed', log: text })}\n`);
       rmSync(join(tempDir, 'running-stage.txt'), { force: true });
       resolve(code);
     };
 
     try {
-      child = spawn(cmd, args, { stdio: ['inherit', 'pipe', 'pipe'] });
+      child = spawn(cmd, args, { stdio: ['inherit', 'pipe', 'pipe'], env });
     } catch (e) {
       append(`${e.message}\n`);
       finish(127);
@@ -166,6 +166,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(e.message);
     process.exit(2);
   }
-  const { name, soft, hide, okExit, findingsExit, cmd, args } = parsed;
-  process.exit(await runStage(name, cmd, args, { tempDir: stateDir(process.env), soft, hide, okExit, findingsExit, scanMode: process.env.SCAN_MODE, redact: secretValuesFrom(process.env) }));
+  const { name, scan, hide, okExit, findingsExit, cmd, args } = parsed;
+  process.exit(await runStage(name, cmd, args, { tempDir: stateDir(process.env), scan, hide, okExit, findingsExit, redact: secretValuesFrom(process.env) }));
 }
