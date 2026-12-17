@@ -151,7 +151,10 @@ test('the README shows the Dokstage logo (light and dark), and the logo files ar
   // absolute, so the logo also shows on npmjs.com; never a signed private-user-images link (it expires in 5 minutes) or a user-attachments one (private until proven public)
   assert.ok(readme.includes('<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/logo-dark.svg">'));
   assert.ok(readme.includes('<img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/logo.svg" alt="Dokstage"'));
-  assert.equal(/private-user-images|jwt=|user-attachments/.test(readme), false, 'a signed, expiring image link is in the README');
+  // the one exception is the intro video: GitHub only plays a video inline from a user-attachments link, and this one was checked to be public
+  const video = 'https://github.com/user-attachments/assets/39241c5d-3315-4f7d-8b7e-79f6584eaf08';
+  assert.ok(readme.includes(`\n\n${video}\n\n## Quick start\n`), 'the intro video needs its own line above Quick start, or GitHub shows a plain link');
+  assert.equal(/private-user-images|jwt=|user-attachments/.test(readme.replace(video, '')), false, 'a signed, expiring image link is in the README');
   assert.ok(existsSync(join(root, 'assets/social-preview.png')), 'GitHub social preview must be a PNG');
 });
 
