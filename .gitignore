@@ -3,3 +3,5 @@ node_modules/
 .private-markers
 # private design notes only (a bare "docs/" would also match the published Docs/ on macOS and Windows)
 /docs/superpowers/
+# /brag launch-video output
+/brag-output*/
