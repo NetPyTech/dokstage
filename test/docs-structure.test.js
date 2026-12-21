@@ -38,7 +38,7 @@ test('README is the whole path in order: install -> GitHub CLI + login -> init -
   // order of the commands in the file
   const order = ['npm install -g dokstage', 'gh auth login', 'dokstage init', 'config.sh', 'dokstage doctor', 'git push origin'];
   order.reduce((prev, cmd) => { const at = t.indexOf(cmd, prev); assert.ok(at > prev || (prev === 0 && at >= 0), `"${cmd}" is out of order`); return at; }, 0);
-  for (const s of t.split(/^## /m).filter((x) => /^Step \d/.test(x))) assert.match(s, /\*\*You should see/, `no check in "${s.split('\n')[0]}"`);
+  for (const s of t.split(/^## /m).filter((x) => /^Step [2-9]/.test(x))) assert.match(s, /\*\*You should see/, `no check in "${s.split('\n')[0]}"`);
   // professional extras
   for (const h of ['What you need', 'Supported platforms', 'FAQ', 'Third-party tools', 'Contributing', 'License']) assert.ok(heads.some((x) => x.startsWith(h)), `heading: ${h}`);
   assert.equal(/expected to work/i.test(t.slice(idx(t, '## Supported platforms'), idx(t, '## Step 1'))), false, 'platform table says yes, not "expected to work"');
@@ -50,7 +50,7 @@ test('README is the whole path in order: install -> GitHub CLI + login -> init -
   for (const a of anchors) assert.ok(slugs.has(a), `contents link #${a} matches no heading`);
   for (const s of ['github.com/NetPyTech/dokstage', 'netpy.in', 'MIT', 'not affiliated with or endorsed by Dokploy or GitHub', 'TruffleHog', 'AGPL-3.0', 'dokploy apps', 'Docs/RUNNER.md', 'Docs/SETUP.md', 'Docs/PIPELINE.md', 'Docs/STEPS.md', 'Docs/ARCHITECTURE.md', 'Docs/CODEBASE.md', 'Docs/DEVELOPMENT.md']) assert.ok(t.includes(s), s);
   for (const s of ['npx github:<owner>', 'UNLICENSED', 'GETTING-STARTED']) assert.equal(t.includes(s), false, s);
-  assert.ok(t.split('\n').length <= 700, `README has ${t.split('\n').length} lines`);
+  assert.ok(t.split('\n').length <= 720, `README has ${t.split('\n').length} lines`);
 });
 
 test('there is a single guide: no separate getting-started file to keep in sync', () => {

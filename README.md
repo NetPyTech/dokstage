@@ -4,6 +4,7 @@
   <img src="https://raw.githubusercontent.com/NetPyTech/dokstage/main/assets/logo.svg" alt="Dokstage" width="380">
 </picture>
 <h1 align="center">Dokstage: staging CI/CD for Dokploy with GitHub Actions</h1>
+</div>
 
 **Dokstage** is a free, open-source command-line tool that adds a **staging CI/CD pipeline for [Dokploy](https://dokploy.com)** to a GitHub repository. It is for developers and teams who self-host apps on Dokploy and keep their code on GitHub. After setup, every push to your `staging` branch is **scanned for secrets and vulnerabilities, built, deployed to Dokploy, health-checked, and reported by email**, all inside GitHub Actions. It works with any language (Node.js, Python, Go, PHP, Docker and more): it only writes files and calls APIs, and it never touches your application code. Nothing is hard-coded; every URL and key comes from GitHub secrets and variables.
 
