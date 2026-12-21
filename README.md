@@ -5,17 +5,6 @@
 </picture>
 <h1 align="center">Dokstage: staging CI/CD for Dokploy with GitHub Actions</h1>
 
-**Scan, build, deploy to [Dokploy](https://dokploy.com), health-check and get an email report on every push to your staging branch. One command adds it to any repository.**
-
-[![npm version](https://img.shields.io/npm/v/dokstage.svg)](https://www.npmjs.com/package/dokstage)
-[![CI status](https://github.com/NetPyTech/dokstage/actions/workflows/ci.yml/badge.svg)](https://github.com/NetPyTech/dokstage/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-339933.svg)](https://nodejs.org)
-
-Built and maintained by [NetPy Technologies](https://netpy.in).
-
-</div>
-
 **Dokstage** is a free, open-source command-line tool that adds a **staging CI/CD pipeline for [Dokploy](https://dokploy.com)** to a GitHub repository. It is for developers and teams who self-host apps on Dokploy and keep their code on GitHub. After setup, every push to your `staging` branch is **scanned for secrets and vulnerabilities, built, deployed to Dokploy, health-checked, and reported by email**, all inside GitHub Actions. It works with any language (Node.js, Python, Go, PHP, Docker and more): it only writes files and calls APIs, and it never touches your application code. Nothing is hard-coded; every URL and key comes from GitHub secrets and variables.
 
 https://github.com/user-attachments/assets/39241c5d-3315-4f7d-8b7e-79f6584eaf08
@@ -68,11 +57,11 @@ Set up Dokstage (https://github.com/NetPyTech/dokstage) in this repository. Firs
 
 Dokploy can deploy a branch on every push (its **Auto Deploy** setting), but that deploys at once, before anything has checked the code. Dokstage puts a checked path in front of the deploy:
 
-| | Dokploy Auto Deploy alone | With Dokstage |
-|---|---|---|
-| **When it deploys** | On every push, immediately | Only after every check passes: the scanners, lint and build, and your tests |
-| **Checks before the deploy** | None | Secrets, dependencies, code, Docker and infrastructure files, workflow files |
-| **Result of the deploy** | Shown in the Dokploy dashboard | The run waits for Dokploy to finish, fails if the deploy fails, then checks your URL |
+|                                    | Dokploy Auto Deploy alone      | With Dokstage                                                                        |
+| ---------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| **When it deploys**          | On every push, immediately     | Only after every check passes: the scanners, lint and build, and your tests          |
+| **Checks before the deploy** | None                           | Secrets, dependencies, code, Docker and infrastructure files, workflow files         |
+| **Result of the deploy**     | Shown in the Dokploy dashboard | The run waits for Dokploy to finish, fails if the deploy fails, then checks your URL |
 
 What you get:
 
@@ -93,12 +82,12 @@ What you get:
 
 ## Supported platforms
 
-| | Linux | macOS | Windows |
-|---|:---:|:---:|:---:|
-| **Dokstage** (runs on your computer) | yes | yes | yes |
-| **GitHub CLI** (`gh`) | yes | yes | yes |
-| **Your own runner VM** (optional, Step 4) | yes (any Linux VM) | no | no |
-| **GitHub-hosted runner** (default) | `ubuntu-latest` | n/a | n/a |
+|                                                 |       Linux       | macOS | Windows |
+| ----------------------------------------------- | :----------------: | :---: | :-----: |
+| **Dokstage** (runs on your computer)      |        yes        |  yes  |   yes   |
+| **GitHub CLI** (`gh`)                   |        yes        |  yes  |   yes   |
+| **Your own runner VM** (optional, Step 4) | yes (any Linux VM) |  no  |   no   |
+| **GitHub-hosted runner** (default)        | `ubuntu-latest` |  n/a  |   n/a   |
 
 On Windows use PowerShell or Windows Terminal. If something does not work on your system, please [open an issue](https://github.com/NetPyTech/dokstage/issues).
 
@@ -132,17 +121,15 @@ npm link
 
 If `npm install -g` or `npm link` fails with `EACCES`, do not use `sudo`: use `npx dokstage ...`, or [give npm a global folder you own](Docs/DEVELOPMENT.md#set-up-a-local-development-environment). All of the ways above give the same commands, so pick one. Check it with `dokstage --version`.
 
-**You should see:** a version number such as `0.3.1`. The rest of this page writes `dokstage ...`.
-
 ## Step 2: Install the GitHub CLI and log in
 
 Dokstage uses the [GitHub CLI](https://cli.github.com) (`gh`) to save your secrets and settings in GitHub, so it never writes your API key to a file. It is the **same tool and the same commands on every operating system**. Only the installer differs:
 
-| Your computer | Install `gh` |
-|---|---|
-| **macOS** | `brew install gh` ([Homebrew](https://brew.sh)) |
-| **Windows** | `winget install --id GitHub.cli`, then open a **new** terminal window |
-| **Linux** | Follow the steps for your distribution at [cli.github.com](https://cli.github.com) (Debian and Ubuntu add GitHub's package repository first; Fedora: `sudo dnf install gh`; Arch: `sudo pacman -S github-cli`) |
+| Your computer     | Install `gh`                                                                                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **macOS**   | `brew install gh` ([Homebrew](https://brew.sh))                                                                                                                                                                  |
+| **Windows** | `winget install --id GitHub.cli`, then open a **new** terminal window                                                                                                                                     |
+| **Linux**   | Follow the steps for your distribution at [cli.github.com](https://cli.github.com) (Debian and Ubuntu add GitHub's package repository first; Fedora: `sudo dnf install gh`; Arch: `sudo pacman -S github-cli`) |
 
 Then log in. You do this **once per computer**, not once per project:
 
@@ -165,15 +152,15 @@ dokstage init
 
 `init` asks you a few questions. Press Enter to accept a default:
 
-| Question | Answer |
-|---|---|
-| Dokploy URL | The address you open Dokploy at, **with its port if it has one**: `https://dokploy.example.com`, or `http://<server-ip>:3000` if you reach it by IP (without `:3000` you get `404`) |
-| Dokploy API key | In Dokploy: **Settings → Profile → API/CLI** → create a key (typing is hidden) |
-| Dokploy project name, application name | Exactly as shown in Dokploy. For [several apps](#several-applications-in-one-repository-frontend-backend-and-more), list the names with commas |
-| Staging health URL | Asked only for one app. A URL of your staging app that answers with a 2xx status. A home page is fine; an API often answers `404` at `/`, so use a route that works |
-| Staging branch | The branch that deploys (default `staging`) |
-| Runner label | The runner's **label, not its name**. Press Enter for `ubuntu-latest` (GitHub-hosted). Using your own VM? Press Enter now and set its label in Step 4 (item 7). If the runner is already registered, type its label, for example `staging` (see [Runner name or label?](Docs/RUNNER.md#runner-name-or-label)) |
-| Email service | `resend`, `gmail`, `smtp` or `none`. Leave blank to skip email (or to keep what you set before). Dokstage then asks only what that service needs: see [Email reports](#email-reports-resend-gmail-or-smtp) |
+| Question                               | Answer                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dokploy URL                            | The address you open Dokploy at, **with its port if it has one**: `https://dokploy.example.com`, or `http://<server-ip>:3000` if you reach it by IP (without `:3000` you get `404`)                                                                                                                      |
+| Dokploy API key                        | In Dokploy: **Settings → Profile → API/CLI** → create a key (typing is hidden)                                                                                                                                                                                                                                |
+| Dokploy project name, application name | Exactly as shown in Dokploy. For [several apps](#several-applications-in-one-repository-frontend-backend-and-more), list the names with commas                                                                                                                                                                          |
+| Staging health URL                     | Asked only for one app. A URL of your staging app that answers with a 2xx status. A home page is fine; an API often answers `404` at `/`, so use a route that works                                                                                                                                                |
+| Staging branch                         | The branch that deploys (default `staging`)                                                                                                                                                                                                                                                                          |
+| Runner label                           | The runner's **label, not its name**. Press Enter for `ubuntu-latest` (GitHub-hosted). Using your own VM? Press Enter now and set its label in Step 4 (item 7). If the runner is already registered, type its label, for example `staging` (see [Runner name or label?](Docs/RUNNER.md#runner-name-or-label)) |
+| Email service                          | `resend`, `gmail`, `smtp` or `none`. Leave blank to skip email (or to keep what you set before). Dokstage then asks only what that service needs: see [Email reports](#email-reports-resend-gmail-or-smtp)                                                                                                      |
 
 Want to look first without changing anything? Run `dokstage init --dry-run`.
 
@@ -187,6 +174,7 @@ Want to look first without changing anything? Run `dokstage init --dry-run`.
 Set the answers as environment variables, then add `--yes`.
 
 macOS and Linux:
+
 ```bash
 export DOKPLOY_URL=https://dokploy.example.com
 export DOKPLOY_API_KEY=your-api-key
@@ -197,6 +185,7 @@ dokstage init --yes
 ```
 
 Windows (PowerShell):
+
 ```powershell
 $env:DOKPLOY_URL = "https://dokploy.example.com"
 $env:DOKPLOY_API_KEY = "your-api-key"
@@ -207,6 +196,7 @@ dokstage init --yes
 ```
 
 If one application name exists in two Dokploy environments (for example `production` and `staging`), `init` stops and asks you to also set `DOKPLOY_ENVIRONMENT=staging`. It never guesses. For email reports also set `MAIL_PROVIDER` (`resend`, `gmail` or `smtp`) and that service's settings. See [every value init reads, with its default](Docs/SETUP.md#every-value-init-reads).
+
 </details>
 
 **More detail:** see [all init flags](#cli-commands-and-flags), [every GitHub secret and variable init saves](Docs/SETUP.md#secrets-and-variables) and [fixes for common setup errors](Docs/TROUBLESHOOTING.md#dokstage-init-errors).
@@ -250,14 +240,17 @@ You need any Linux VM, `sudo`, and admin access to the GitHub repository. The co
 > Use self-hosted runners for **private repositories only**. A pull request from a stranger could run code on your machine.
 
 **1. Prepare the VM.**
+
 ```bash
 sudo apt-get update && sudo apt-get install -y curl git docker.io
 sudo useradd -m -s /bin/bash github-runner
 sudo usermod -aG docker github-runner
 ```
+
 You do not need to install Node on the VM. The pipeline installs it. If your project is Python, also run `sudo apt-get install -y python3 python3-venv`: the lint stage creates a virtual environment, and a minimal Ubuntu or Debian VM cannot do that without `python3-venv`.
 
 **2. Make a folder for this repository's runner.** One folder per runner, always.
+
 ```bash
 sudo mkdir -p /opt/runners/<my-app>
 sudo chown -R github-runner:github-runner /opt/runners
@@ -270,6 +263,7 @@ cd /opt/runners/<my-app>
 **You should see:** `config.sh`, `run.sh` and `svc.sh` in the folder.
 
 **4. Register it.** On the same GitHub page, under **Configure**, GitHub shows a ready-made `config.sh` line with your repository URL and a fresh token already filled in. Copy it. The token expires in about an hour, so use it now. Then add three flags to the end of that line (`--unattended` stops it asking questions, `--name` must be unique, `--labels staging` is the label Dokstage will use):
+
 ```bash
 # GitHub shows this (copy it from the page; do not type the token by hand):
 ./config.sh --url https://github.com/<owner>/<repo> --token <TOKEN>
@@ -277,15 +271,19 @@ cd /opt/runners/<my-app>
 # Run it with the three flags added at the end:
 ./config.sh --url https://github.com/<owner>/<repo> --token <TOKEN> --unattended --name <my-app>-runner --labels staging
 ```
+
 **You should see:** `Runner successfully added`.
 
 **5. Test it once.**
+
 ```bash
 ./run.sh
 ```
+
 **You should see:** `Listening for Jobs`, and the runner shown as **Idle** in **Settings → Actions → Runners**. Press Ctrl+C.
 
 **6. Make it start by itself (as a service).**
+
 ```bash
 exit                               # leave the runner user
 cd /opt/runners/<my-app>
@@ -293,9 +291,11 @@ sudo ./svc.sh install github-runner
 sudo ./svc.sh start
 sudo ./svc.sh status
 ```
+
 **You should see:** `active (running)`.
 
 **7. Tell Dokstage to use it.** Give it the runner's **label** (`staging`, what you passed to `--labels`), **not the runner name** (`<my-app>-runner`, what the Runners page lists). [Name or label?](Docs/RUNNER.md#runner-name-or-label) Run this **on your own computer, inside your project folder** (the runner folder is not a git repository):
+
 ```bash
 gh variable set STAGING_RUNNER --body staging
 ```
@@ -328,6 +328,7 @@ So for three repositories you repeat 4a three times, each time in its own folder
 </details>
 
 For each repository:
+
 1. Create its own folder and download a **fresh** runner into it. Never copy a folder that is already set up.
 2. Get a **fresh token** from **that repository's** own Settings page. A token works only for its repository.
 3. Use a **unique name** and that repository's URL in `config.sh`. You can use the same label (`staging`) in all of them.
@@ -348,15 +349,15 @@ dokstage doctor
 
 **You should see:** every line starts with `ok` or `skip`. A `FAIL` line says exactly what to fix:
 
-| If you see | Do this |
-|---|---|
-| `FAIL secret ...` or `FAIL variable ...` | Run `dokstage init` again. |
-| `FAIL runner "staging" - no runner has this label`, or `... is offline` | Check the label and the runner service ([Step 4](#step-4-choose-where-it-runs)). |
-| `FAIL runner ... listing runners failed` | You are not a repository admin, so GitHub hides the runners. Use `dokstage doctor --skip-runner-check`. |
-| `FAIL installed files match this CLI` | Your `dokstage` and the repository's `.dokstage/` files are different versions. If the CLI is newer, run `dokstage upgrade`; if the files are newer, update the CLI. |
-| `FAIL git submodule entries` | A folder with its own `.git` was added by mistake. Run the `git rm --cached` command it prints. |
-| `skip Dokploy check` | Normal. Doctor can only reach Dokploy if `DOKPLOY_URL` and `DOKPLOY_API_KEY` are set in your shell (it cannot read the stored secrets back). |
-| `skip docker` | Normal, and only shown when you use your own runner. To check Docker, run `sudo -iu github-runner docker info` on the runner VM: it succeeds only if the runner user can use Docker. (Doctor's own hint, `--on-runner`, needs `gh` and a clone on the VM and checks your user; the command above checks the runner user directly.) |
+| If you see                                                                  | Do this                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FAIL secret ...` or `FAIL variable ...`                                | Run `dokstage init` again.                                                                                                                                                                                                                                                                                                             |
+| `FAIL runner "staging" - no runner has this label`, or `... is offline` | Check the label and the runner service ([Step 4](#step-4-choose-where-it-runs)).                                                                                                                                                                                                                                                          |
+| `FAIL runner ... listing runners failed`                                  | You are not a repository admin, so GitHub hides the runners. Use `dokstage doctor --skip-runner-check`.                                                                                                                                                                                                                                |
+| `FAIL installed files match this CLI`                                     | Your `dokstage` and the repository's `.dokstage/` files are different versions. If the CLI is newer, run `dokstage upgrade`; if the files are newer, update the CLI.                                                                                                                                                               |
+| `FAIL git submodule entries`                                              | A folder with its own `.git` was added by mistake. Run the `git rm --cached` command it prints.                                                                                                                                                                                                                                      |
+| `skip Dokploy check`                                                      | Normal. Doctor can only reach Dokploy if `DOKPLOY_URL` and `DOKPLOY_API_KEY` are set in your shell (it cannot read the stored secrets back).                                                                                                                                                                                         |
+| `skip docker`                                                             | Normal, and only shown when you use your own runner. To check Docker, run `sudo -iu github-runner docker info` on the runner VM: it succeeds only if the runner user can use Docker. (Doctor's own hint, `--on-runner`, needs `gh` and a clone on the VM and checks your user; the command above checks the runner user directly.) |
 
 ## Step 6: Push or merge to staging and watch the run
 
@@ -442,16 +443,16 @@ dokstage move migrate                    # shows the list and asks
 dokstage move migrate --after=checks     # no question (write it with the =)
 ```
 
-| `--after=` | The step runs |
-|---|---|
-| `config-check` | after the config check |
-| `secrets-scan` | after the secret scans |
-| `security-scans` | after the other scans |
-| `lint-build` | after lint and build |
-| `checks` | only if every check passed, before the deploy |
-| `deploy` | after the deploy, before the health check |
-| `health-check` | after the health check |
-| another step's name | right after that step |
+| `--after=`        | The step runs                                 |
+| ------------------- | --------------------------------------------- |
+| `config-check`    | after the config check                        |
+| `secrets-scan`    | after the secret scans                        |
+| `security-scans`  | after the other scans                         |
+| `lint-build`      | after lint and build                          |
+| `checks`          | only if every check passed, before the deploy |
+| `deploy`          | after the deploy, before the health check     |
+| `health-check`    | after the health check                        |
+| another step's name | right after that step                         |
 
 The first four are checks: a step there runs even when something else failed. Keep migrations at `checks`.
 
@@ -476,17 +477,17 @@ git push origin staging
 - **Update later.** `npm install -g dokstage@latest`, then `dokstage upgrade`, read the changes, commit. Your own step files are never touched. Coming from 0.2? Read [Docs/UPGRADING.md](Docs/UPGRADING.md) first.
 - **A key leaked?** Create a new key in Dokploy, save it with `gh secret set DOKPLOY_API_KEY`, then delete the old key in Dokploy. (Running `dokstage init` again also works, but it cannot read secrets back, so you type the Dokploy URL and key again.)
 
-| Page | What is in it |
-|---|---|
-| [Docs/RUNNER.md](Docs/RUNNER.md) | Runners in depth: several repositories on one VM, organization runners, upkeep, removal, problems |
-| [Docs/SETUP.md](Docs/SETUP.md) | Reference: every secret and variable, scanners |
-| [Docs/TROUBLESHOOTING.md](Docs/TROUBLESHOOTING.md) | Something failed: symptoms and fixes |
-| [Docs/PIPELINE.md](Docs/PIPELINE.md) | What each stage does, and how the deploy wait works |
-| [Docs/STEPS.md](Docs/STEPS.md) | Tests, migrations and custom steps |
-| [Docs/EMAIL.md](Docs/EMAIL.md) | Email reports: Resend, Gmail or any SMTP server |
-| [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md) | How it is built, and why; the security model |
-| [Docs/CODEBASE.md](Docs/CODEBASE.md) | A map of this repository's source |
-| [Docs/DEVELOPMENT.md](Docs/DEVELOPMENT.md) | Working on dokstage: tests, local install, releasing |
+| Page                                              | What is in it                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [Docs/RUNNER.md](Docs/RUNNER.md)                   | Runners in depth: several repositories on one VM, organization runners, upkeep, removal, problems |
+| [Docs/SETUP.md](Docs/SETUP.md)                     | Reference: every secret and variable, scanners                                                    |
+| [Docs/TROUBLESHOOTING.md](Docs/TROUBLESHOOTING.md) | Something failed: symptoms and fixes                                                              |
+| [Docs/PIPELINE.md](Docs/PIPELINE.md)               | What each stage does, and how the deploy wait works                                               |
+| [Docs/STEPS.md](Docs/STEPS.md)                     | Tests, migrations and custom steps                                                                |
+| [Docs/EMAIL.md](Docs/EMAIL.md)                     | Email reports: Resend, Gmail or any SMTP server                                                   |
+| [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md)       | How it is built, and why; the security model                                                      |
+| [Docs/CODEBASE.md](Docs/CODEBASE.md)               | A map of this repository's source                                                                 |
+| [Docs/DEVELOPMENT.md](Docs/DEVELOPMENT.md)         | Working on dokstage: tests, local install, releasing                                              |
 
 ---
 
@@ -520,16 +521,16 @@ Deploys are **verified**: triggering Dokploy is not the same as deploying, so Do
 
 ## CLI commands and flags
 
-| Command | What it does |
-|---|---|
-| `dokstage init` | Write the workflow and `.dokstage/`, save GitHub secrets and variables. Flags: `--yes` (read answers from environment variables, ask nothing), `--dry-run` (list the files and setting names, change nothing), `--force` (overwrite existing workflow and `.dokstage/` files), `--skip-github` (write files only; set no secrets or variables, and print the application ID or `DOKPLOY_APPS` value to set by hand), `--skip-runner-check` (do not check that a runner has the label) |
-| `dokstage doctor` | Check secrets, variables, Dokploy access, the runner, your step files, and that the installed files match the CLI version. Flags: `--skip-runner-check`, `--on-runner` |
-| `dokstage add <name>` | Create a step file (`test`, `e2e`, `migrate`, `seed`, `smoke`, or any name) and choose where it runs. `--after=<where>` skips the question |
-| `dokstage move <name>` | Change where a step runs (`--after=<where>` skips the question) |
-| `dokstage steps` | Show the whole pipeline with your steps in place |
-| `dokstage upgrade` | Refresh the generated files; never touches your step files. If the files are newer than the CLI it refuses, unless you add `--force` |
-| `dokstage dokploy apps` | List your Dokploy applications with their IDs (also `find <text>` and `id <project> <app> [environment]`). Needs `DOKPLOY_URL` and `DOKPLOY_API_KEY` set in your shell |
-| `dokstage skill` | Install the `dokstage` skill for your coding agents ([quick start](#quick-start-with-your-ai-coding-agent)) |
+| Command                   | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dokstage init`         | Write the workflow and `.dokstage/`, save GitHub secrets and variables. Flags: `--yes` (read answers from environment variables, ask nothing), `--dry-run` (list the files and setting names, change nothing), `--force` (overwrite existing workflow and `.dokstage/` files), `--skip-github` (write files only; set no secrets or variables, and print the application ID or `DOKPLOY_APPS` value to set by hand), `--skip-runner-check` (do not check that a runner has the label) |
+| `dokstage doctor`       | Check secrets, variables, Dokploy access, the runner, your step files, and that the installed files match the CLI version. Flags: `--skip-runner-check`, `--on-runner`                                                                                                                                                                                                                                                                                                                            |
+| `dokstage add <name>`   | Create a step file (`test`, `e2e`, `migrate`, `seed`, `smoke`, or any name) and choose where it runs. `--after=<where>` skips the question                                                                                                                                                                                                                                                                                                                                                |
+| `dokstage move <name>`  | Change where a step runs (`--after=<where>` skips the question)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `dokstage steps`        | Show the whole pipeline with your steps in place                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `dokstage upgrade`      | Refresh the generated files; never touches your step files. If the files are newer than the CLI it refuses, unless you add `--force`                                                                                                                                                                                                                                                                                                                                                                |
+| `dokstage dokploy apps` | List your Dokploy applications with their IDs (also `find <text>` and `id <project> <app> [environment]`). Needs `DOKPLOY_URL` and `DOKPLOY_API_KEY` set in your shell                                                                                                                                                                                                                                                                                                                        |
+| `dokstage skill`        | Install the `dokstage` skill for your coding agents ([quick start](#quick-start-with-your-ai-coding-agent))                                                                                                                                                                                                                                                                                                                                                                                          |
 
 `dokstage --help` lists the commands and `dokstage --version` prints the version. Unknown flags are rejected, so a typo never runs a real `init`.
 
@@ -537,14 +538,14 @@ Deploys are **verified**: triggering Dokploy is not the same as deploying, so Do
 
 Saved by `init`, except `DEPLOY_TIMEOUT_MINUTES`. You can also edit them under **Settings → Secrets and variables → Actions**.
 
-| Name | Kind | Meaning |
-|---|---|---|
-| `DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APPLICATION_ID` | secrets | Dokploy access and the application to deploy ([several apps](Docs/SETUP.md#several-applications-in-one-repo): the `DOKPLOY_APPS` variable replaces the ID and `HEALTH_URL`) |
-| `MAIL_FROM`, `MAIL_TO`, `RESEND_API_KEY`, `SMTP_USER`, `SMTP_PASSWORD` (secrets); `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT` (variables) | secrets and variables | optional email reports: only the ones your email service needs are set (see [Email reports](#email-reports-resend-gmail-or-smtp)) |
-| `STAGING_BRANCH` | variable | the branch that deploys (default `staging`) |
-| `STAGING_RUNNER` | variable | runner **label**; if unset: `ubuntu-latest` |
-| `HEALTH_URL` | variable | URL checked after the deploy |
-| `DEPLOY_TIMEOUT_MINUTES` | variable | optional, not set by init; how long to wait for Dokploy to finish (default 15). Set it with `gh variable set DEPLOY_TIMEOUT_MINUTES --body 20` |
+| Name                                                                                                                                                    | Kind                  | Meaning                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APPLICATION_ID`                                                                                        | secrets               | Dokploy access and the application to deploy ([several apps](Docs/SETUP.md#several-applications-in-one-repo): the `DOKPLOY_APPS` variable replaces the ID and `HEALTH_URL`) |
+| `MAIL_FROM`, `MAIL_TO`, `RESEND_API_KEY`, `SMTP_USER`, `SMTP_PASSWORD` (secrets); `MAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT` (variables) | secrets and variables | optional email reports: only the ones your email service needs are set (see [Email reports](#email-reports-resend-gmail-or-smtp))                                               |
+| `STAGING_BRANCH`                                                                                                                                      | variable              | the branch that deploys (default `staging`)                                                                                                                                  |
+| `STAGING_RUNNER`                                                                                                                                      | variable              | runner **label**; if unset: `ubuntu-latest`                                                                                                                            |
+| `HEALTH_URL`                                                                                                                                          | variable              | URL checked after the deploy                                                                                                                                                   |
+| `DEPLOY_TIMEOUT_MINUTES`                                                                                                                              | variable              | optional, not set by init; how long to wait for Dokploy to finish (default 15). Set it with `gh variable set DEPLOY_TIMEOUT_MINUTES --body 20`                               |
 
 ## Email reports: Resend, Gmail or SMTP
 
@@ -679,14 +680,14 @@ If you also set up your own runner for it, remove that too: [Remove a runner](Do
 
 Dokstage runs these as **separate, pinned container images**. It does not bundle or redistribute them. Each has its own license.
 
-| Tool | Used for | License |
-|---|---|---|
-| [Gitleaks](https://github.com/gitleaks/gitleaks) | secrets in git history | MIT |
-| [TruffleHog](https://github.com/trufflesecurity/trufflehog) | verified live secrets | AGPL-3.0 |
-| [OSV-Scanner](https://github.com/google/osv-scanner) | vulnerable dependencies | Apache-2.0 |
-| [Semgrep](https://github.com/semgrep/semgrep) | code scanning | LGPL-2.1 (Community Edition engine; the registry rules it downloads have their own terms) |
-| [Trivy](https://github.com/aquasecurity/trivy) | Dockerfile and infrastructure files | Apache-2.0 |
-| [zizmor](https://github.com/zizmorcore/zizmor) | GitHub Actions workflow security | MIT |
+| Tool                                                       | Used for                            | License                                                                                   |
+| ---------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| [Gitleaks](https://github.com/gitleaks/gitleaks)            | secrets in git history              | MIT                                                                                       |
+| [TruffleHog](https://github.com/trufflesecurity/trufflehog) | verified live secrets               | AGPL-3.0                                                                                  |
+| [OSV-Scanner](https://github.com/google/osv-scanner)        | vulnerable dependencies             | Apache-2.0                                                                                |
+| [Semgrep](https://github.com/semgrep/semgrep)               | code scanning                       | LGPL-2.1 (Community Edition engine; the registry rules it downloads have their own terms) |
+| [Trivy](https://github.com/aquasecurity/trivy)              | Dockerfile and infrastructure files | Apache-2.0                                                                                |
+| [zizmor](https://github.com/zizmorcore/zizmor)              | GitHub Actions workflow security    | MIT                                                                                       |
 
 Dokstage is an independent project. It is not affiliated with or endorsed by Dokploy or GitHub. Dokploy, GitHub and the other names above belong to their owners.
 
