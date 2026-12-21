@@ -15,7 +15,8 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: ubuntu-latest
+    # same runner as staging, so a self-hosted setup uses no GitHub-hosted (billed) minutes
+    runs-on: ${{ vars.STAGING_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       is_staging: ${{ github.ref == format('refs/heads/{0}', vars.STAGING_BRANCH) }}

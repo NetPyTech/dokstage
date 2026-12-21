@@ -67,7 +67,7 @@ You cannot switch a built-in stage off. To accept a scanner finding, record it i
 
 The workflow starts on **every push** to any branch, and when you start it by hand (**Actions → Dokstage pipeline → Run workflow**, which is GitHub's `workflow_dispatch` trigger). The workflow has two jobs:
 
-1. **`gate`** runs on `ubuntu-latest` and takes a few seconds. It compares the full Git ref of the push with `refs/heads/<STAGING_BRANCH>`. Only a push to the staging branch goes on. A push to any other branch stops here, with no scan and no deploy. A **tag** with the same name as the branch does not deploy either, because a tag's ref starts with `refs/tags/`.
+1. **`gate`** runs on the same runner as `staging` (below) and takes a few seconds. So with a self-hosted runner, no job uses GitHub-hosted minutes; a push to any branch then waits while that runner is busy or offline. It compares the full Git ref of the push with `refs/heads/<STAGING_BRANCH>`. Only a push to the staging branch goes on. A push to any other branch stops here, with no scan and no deploy. A **tag** with the same name as the branch does not deploy either, because a tag's ref starts with `refs/tags/`.
 2. **`staging`** runs only when the gate says so. It runs on the runner named in the `STAGING_RUNNER` variable, or on `ubuntu-latest` when that is unset. It has a 60-minute time limit, and it reads your repository with read-only permissions (`contents: read`).
 
 **The gate fails when `STAGING_BRANCH` is unset.** Every push then shows a red X with the message "Repository variable STAGING_BRANCH is not set". Fix: run `dokstage init`, or set the variable under **Settings → Secrets and variables → Actions → Variables**.

@@ -69,8 +69,10 @@ test('config check names each missing value', () => {
   for (const n of ['STAGING_BRANCH', 'DOKPLOY_URL', 'DOKPLOY_API_KEY', 'DOKPLOY_APPLICATION_ID', 'HEALTH_URL', 'DEPLOY_TIMEOUT_MINUTES']) assert.ok(wf.includes(n), n);
 });
 
-test('runner label comes from vars.STAGING_RUNNER with an ubuntu-latest default', () => {
-  assert.match(wf, /runs-on:\s*\$\{\{ vars\.STAGING_RUNNER \|\| 'ubuntu-latest' \}\}/);
+test('both jobs run on vars.STAGING_RUNNER with an ubuntu-latest default', () => {
+  // the gate too: with a self-hosted runner, a run must need no GitHub-hosted (billed) minutes
+  const runsOn = wf.split('\n').filter((l) => /^\s+runs-on:/.test(l)).map((l) => l.trim());
+  assert.deepEqual(runsOn, Array(2).fill("runs-on: ${{ vars.STAGING_RUNNER || 'ubuntu-latest' }}"));
 });
 
 test('scanners are marked --scan, so a crashed tool is not mistaken for findings', () => {

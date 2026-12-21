@@ -62,6 +62,12 @@ This page shows how to move a repository to a newer Dokstage version, and what c
 | `note: dokstage no longer uses .dokstage/<file>` | This version no longer ships that file. `upgrade` does not delete it: remove it with `git rm` unless you added it yourself |
 | `note: these steps are checks, so they now run even when another check fails` | See the `test` step row in [the 0.2 to 0.3 changes](#upgrade-from-02-to-03-what-changed) |
 
+## Upgrade from 0.3.0 to 0.3.1: what changed
+
+| What changed | What you do |
+|---|---|
+| The `gate` job now runs on the `STAGING_RUNNER` runner too, not always on `ubuntu-latest`. With a self-hosted runner, no job uses GitHub-hosted (billed) minutes, and a run no longer stops when those minutes are used up | Run `dokstage upgrade`, commit and push. A push to any branch now waits while your runner is busy or offline |
+
 ## Upgrade from 0.2 to 0.3: what changed
 
 | What changed | What you do |
