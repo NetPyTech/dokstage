@@ -72,7 +72,7 @@ sequenceDiagram
   S->>S: notify (always)
 ```
 
-1. The **gate** job is a tiny job on a GitHub-hosted runner. It fails if `STAGING_BRANCH` is not set, and lets the staging job run only when the pushed branch is the staging branch.
+1. The **gate** job is a tiny job on the same runner as the staging job (`STAGING_RUNNER`, or `ubuntu-latest`). It fails if `STAGING_BRANCH` is not set, and lets the staging job run only when the pushed branch is the staging branch.
 2. The **staging** job runs the config check, then every check, then (only if all passed) the deploy and the steps around it.
 3. The **Notify** step always runs and sends the email report.
 
@@ -87,7 +87,7 @@ Every stage except Notify runs through `stage.mjs`. It streams the output and ap
 | Zero runtime dependencies, Node 18+ | Nothing to audit or break; built-in `fetch` and `node:test` are enough | Small hand-written helpers (argument parsing, a restricted YAML parser) |
 | All settings come from secrets and variables; none are in the workflow | Safe to commit, and the same workflow fits every repository | `init` or manual setup is required before the first run |
 | Several apps are a list in one variable (`DOKPLOY_APPS`), deployed by one job | No app names or URLs in the repository, one scan and one email, and they deploy in the order you list them (so you can put the backend first) | Every push redeploys all apps; no parallel deploys; the application IDs are not masked in logs |
-| A `gate` job plus a `staging` job | GitHub does not allow variables in `on:`, and a single `if:` would skip silently when `STAGING_BRANCH` is unset | One tiny hosted-runner job per push, on every branch |
+| A `gate` job plus a `staging` job | GitHub does not allow variables in `on:`, and a single `if:` would skip silently when `STAGING_BRANCH` is unset | One tiny job per push, on every branch, on the `STAGING_RUNNER` runner. With a self-hosted runner nothing uses GitHub-hosted minutes, but a push to any branch waits while that runner is busy or offline |
 | The deploy waits for a **new** deployment id | `deployment.all` also returns old, finished deployments; an old `done` must never count | One extra API call before the deploy |
 | Step files are read at run time, with one workflow slot per position | Adding or moving a step needs no workflow edit | Shell commands only, a restricted YAML subset, and all secrets present in the step-runner process |
 | Checks run with `if: !cancelled() && steps.config.outcome == 'success'` (they run even after another check fails, but not after a failed config check); migrations and the deploy keep the default condition | One push reports every problem, and nothing changes unless all checks passed | A failing run takes as long as a passing one; there is no warn-only mode |

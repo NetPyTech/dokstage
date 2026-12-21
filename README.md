@@ -132,7 +132,7 @@ npm link
 
 If `npm install -g` or `npm link` fails with `EACCES`, do not use `sudo`: use `npx dokstage ...`, or [give npm a global folder you own](Docs/DEVELOPMENT.md#set-up-a-local-development-environment). All of the ways above give the same commands, so pick one. Check it with `dokstage --version`.
 
-**You should see:** a version number such as `0.3.0`. The rest of this page writes `dokstage ...`.
+**You should see:** a version number such as `0.3.1`. The rest of this page writes `dokstage ...`.
 
 ## Step 2: Install the GitHub CLI and log in
 
